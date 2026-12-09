@@ -31,13 +31,13 @@ object Outputs {
             effects = true, tags = listOf("No phone processing", "App effects", "Battery: medium"),
         ),
         OutputMode(
-            "usb", "Untouched (USB DAC)",
-            "The exact file goes to your USB DAC through the app's own driver, at the song's own rate and bit depth.",
+            "usb", "USB DAC",
+            "The app plays straight to your DAC with its own driver: every song at its own rate and bit depth, nothing in between (bit-perfect). The volume is set in the DAC.",
             effects = true, tags = listOf("Bit-perfect", "DAC volume", "Battery: higher (powers the DAC)"),
         ),
         OutputMode(
-            "usb_android", "Untouched (Android USB)",
-            "Android's own bit-perfect USB mode: the file goes unmixed to your DAC, and Android keeps the DAC for calls and other apps.",
+            "usb_android", "USB DAC via Android",
+            "Android plays to your DAC and keeps it for calls and other apps. Bit-perfect on Android 14 and newer when the DAC supports it; app effects are off.",
             effects = false, tags = listOf("Bit-perfect", "Android 14+", "Battery: higher (powers the DAC)"),
         ),
         OutputMode(

@@ -23,7 +23,7 @@ import kotlin.math.sqrt
  * DSD files (.dff DSDIFF and .dsf), read by the app itself:
  *  - converted to 24-bit PCM (DSD64 → 88.2 kHz, DSD128 and up → 176.4 kHz) with a two-stage filter, for any output;
  *  - or sent natively to a USB DAC as DoP (DSD over PCM: the DSD bits packed untouched into 24-bit frames with
- *    the 0x05/0xFA marker), when the Untouched USB output is on and the DAC accepts the DoP rate.
+ *    the 0x05/0xFA marker), when the USB DAC output is on and the DAC accepts the DoP rate.
  */
 data class DsdInfo(
     val dsf: Boolean, val rate: Int, val channels: Int, val dataStart: Long, val dataBytes: Long,

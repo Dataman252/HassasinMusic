@@ -828,7 +828,7 @@ fun QualityLine(t: Track) {
                 st.usb -> if (st.untouched) "USB DAC, bit-perfect" else "USB DAC, with effects"
                 st.phoneDirect -> "Direct (phone): ${if (st.untouched) "untouched" else "converted to ${khz(st.dacRate)} kHz by the app"}, no phone processing"
                 s.output == "direct" -> "Phone (direct output not available right now)"
-                s.output == "usb_android" && AndroidBitPerfect.active.isNotEmpty() -> "Untouched (Android USB): ${AndroidBitPerfect.active}"
+                s.output == "usb_android" && AndroidBitPerfect.active.isNotEmpty() -> "USB DAC via Android: ${AndroidBitPerfect.active}"
                 s.output == "usb_android" -> "Phone (Android bit-perfect not available for this song)"
                 s.output == "usb" -> "Phone (no DAC plugged in)"
                 s.output == "offload" && !path.offload -> "Phone (Battery saver doesn't take this file type)"

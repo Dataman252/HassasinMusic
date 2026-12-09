@@ -351,6 +351,8 @@ object Playback {
     fun setOutput(mode: String) {
         outputSwitchedAt = android.os.SystemClock.elapsedRealtime()
         AppState.update { it.copy(output = mode) }
+        // The USB DAC chosen but the app may not use it yet: Android asks now (no re-plugging needed).
+        if (mode == "usb" && ::appContext.isInitialized) UsbAccess.ask(appContext)
         if (!::player.isInitialized) return
         applyOffload(mode)
         if (mode == "usb") onDacMaybeChanged() else rebuildAudio("output: $mode")

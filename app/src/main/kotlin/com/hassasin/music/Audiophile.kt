@@ -146,7 +146,7 @@ object QualitySetup {
             "usb" -> Recommendation(
                 "usb", dvc = false, resampler = false, pureSuggested = true,
                 listOf(
-                    RecLine("Output: Untouched (USB DAC)", "The app's own USB driver sends every song to your DAC at its own rate and bit depth. Android's mixer is skipped."),
+                    RecLine("Output: USB DAC", "The app's own USB driver sends every song to your DAC at its own rate and bit depth. Android's mixer is skipped."),
                     RecLine("Volume: in the DAC", "The DAC sets the volume itself, the cleanest way. The app's volume control is not needed."),
                     RecLine("Crossfade off", "Songs play gapless and untouched."),
                 ),
@@ -451,7 +451,7 @@ fun LazyListScope.audiophileItems(nav: Nav, s: AppSettings, ctx: Context) {
     }
     item {
         ChoiceRow("DSD files", listOf("dop" to "Native to USB DAC (DoP)", "pcm" to "Always convert to PCM"), s.dsdMode,
-            if (s.dsdMode == "dop") "With the Untouched USB output and EQ off, DSD goes to your DAC as DoP: the DSD bits arrive untouched and the DAC's DSD light comes on. Otherwise, or if the DAC refuses the rate, the app converts it to 24-bit PCM."
+            if (s.dsdMode == "dop") "With the USB DAC output and EQ off, DSD goes to your DAC as DoP: the DSD bits arrive untouched and the DAC's DSD light comes on. Otherwise, or if the DAC refuses the rate, the app converts it to 24-bit PCM."
             else "DSD is converted by the app to 24-bit PCM (88.2 kHz for DSD64, 176.4 kHz above), so EQ and effects work on it.") { k -> AppState.update { it.copy(dsdMode = k) }; DsdPlayback.refused.clear(); Playback.rebuildAudio("dsd mode") }
     }
     if (s.speed != 1f) item {

@@ -820,7 +820,7 @@ private fun fmtHours(ms: Long): String {
     return if (m >= 60) "${m / 60} h ${m % 60} min" else "$m min"
 }
 
-/** "Tuned for Audiocular D07: Untouched (USB DAC)", for a few seconds after the app sets itself up for a device. */
+/** "Tuned for Audiocular D07: USB DAC", for a few seconds after the app sets itself up for a device. */
 @Composable
 fun TunedBanner(nav: Nav) {
     val msg by DeviceLab.banner.collectAsState()
