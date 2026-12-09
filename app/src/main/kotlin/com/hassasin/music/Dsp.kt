@@ -60,6 +60,8 @@ data class SoundSettings(
     val autoEqOn: Boolean = false,
     /** Apply the headphone correction only while playing through the USB DAC. */
     val autoEqOnlyUsb: Boolean = true,
+    /** Where the correction applies: "usb", "wired", "bt", "any"; "" = the older rule (only USB when [autoEqOnlyUsb]). */
+    val autoEqDevice: String = "",
     /** The effects suite (convolver, bass, clarity, surround, reverb, compressor...). */
     val fx: FxSettings = FxSettings(),
     /** HiBy MSEB-style tuning sliders. */
@@ -121,7 +123,15 @@ object Eq {
         return out
     }
 
-    fun autoEqActive(s: SoundSettings, usb: Boolean) = s.autoEqOn && s.autoEq != null && (!s.autoEqOnlyUsb || usb)
+    fun autoEqActive(s: SoundSettings, usb: Boolean): Boolean {
+        if (!s.autoEqOn || s.autoEq == null) return false
+        return when (s.autoEqDevice) {
+            "" -> !s.autoEqOnlyUsb || usb
+            "any" -> true
+            "usb" -> usb || OutputNow.kind == "usb"
+            else -> OutputNow.kind == s.autoEqDevice
+        }
+    }
 
     /** True when anything at all would change the sound. */
     fun anyEffect(s: SoundSettings, usb: Boolean): Boolean =

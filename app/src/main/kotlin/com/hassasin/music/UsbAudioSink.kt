@@ -41,6 +41,8 @@ data class UsbOutputSettings(
     val enabled: Boolean,
     /** Play through the phone's own direct (exclusive MMAP) output. */
     val phoneDirect: Boolean = false,
+    /** Hi-Res Direct: Android's output in 32-bit PCM at the song's rate (routed direct where the phone allows). */
+    val androidDirect: Boolean = false,
     val volumeDb: Double,
     val maxDb: Double,
 )
@@ -68,8 +70,11 @@ class UsbAudioSink(
 
     /** Converts songs at a rate the DAC lacks to the rate it will take (Audiophile → Rates the DAC lacks). */
     private val usbResampler = AppResampler(context, true, engine) { inRate ->
-        DeviceLab.usbTargetFor(inRate, DacRates.listed(), AppState.settings.value.usbResample)
+        if (resampleFor == "android") AndroidDirectSession.rateFor(inRate, AppState.settings.value.hiDirectUpsample)
+        else DeviceLab.usbTargetFor(inRate, DacRates.listed(), AppState.settings.value.usbResample)
     }
+    /** Which output the converter is setting rates for ("usb" or "android"). */
+    @Volatile private var resampleFor = "usb"
     private var usb = false
     private var session: DirectOut? = null
     private var pipeline: AudioProcessingPipeline? = null
@@ -104,7 +109,7 @@ class UsbAudioSink(
         return AudioSink.SINK_FORMAT_SUPPORTED_DIRECTLY
     }
 
-    private fun directWanted(): Boolean = dacReady() || settings().phoneDirect
+    private fun directWanted(): Boolean = dacReady() || settings().phoneDirect || settings().androidDirect
 
     override fun supportsFormat(format: Format): Boolean =
         if (directWanted()) usbSupport(format) != AudioSink.SINK_FORMAT_UNSUPPORTED else super.supportsFormat(format)
@@ -115,7 +120,7 @@ class UsbAudioSink(
     override fun configure(inputFormat: Format, specifiedBufferSize: Int, outputChannels: IntArray?) {
         androidFormat = inputFormat.takeIf { it.sampleMimeType == MimeTypes.AUDIO_RAW }
         val s = settings()
-        val wantKind = when { dacReady() -> "usb"; s.phoneDirect -> "phone"; else -> "" }
+        val wantKind = when { dacReady() -> "usb"; s.phoneDirect -> "phone"; s.androidDirect -> "android"; else -> "" }
         dopMuted = false
         peakSent = 0
         val isDop = DsdPlayback.dopRate > 0 && inputFormat.sampleRate == DsdPlayback.dopRate
@@ -134,6 +139,11 @@ class UsbAudioSink(
         if (mixedChannels != 2) processors += StereoDownmix()
         if (wantKind == "usb") {
             if (DacRates.known.isEmpty()) DeviceLab.ratesForAttachedDac(context).takeIf { it.isNotEmpty() }?.let { DacRates.known = it }
+            resampleFor = "usb"
+            processors += usbResampler
+        } else if (wantKind == "android") {
+            // Hi-Res Direct: songs at a rate Android would mix are upsampled to one it sends direct.
+            resampleFor = "android"
             processors += usbResampler
         }
         val effects = engine.wantsActive()
@@ -162,7 +172,7 @@ class UsbAudioSink(
                 it.setVolumeDb(minOf(s.volumeDb, s.maxDb))
                 DacRates.known = it.supportedRates()
             }
-        } else PhoneDirectSession.open()
+        } else if (wantKind == "android") AndroidDirectSession.open() else PhoneDirectSession.open()
         if (current == null) {
             useFallback()
             fallbackConfigure(inputFormat, specifiedBufferSize, outputChannels)
@@ -477,7 +487,7 @@ class UsbAudioSink(
     override fun setVolume(volume: Float) {
         if (!usb) return super.setVolume(volume)
         // The phone's own direct output has no Android volume: the app's volume (DVC, fades) is applied in its engine.
-        if (session?.kind == "phone") session?.setVolumeDb(20 * kotlin.math.log10(volume.coerceAtLeast(1e-6f).toDouble()))
+        if (session?.kind == "phone" || session?.kind == "android") session?.setVolumeDb(20 * kotlin.math.log10(volume.coerceAtLeast(1e-6f).toDouble()))
     }
 
     override fun reset() {

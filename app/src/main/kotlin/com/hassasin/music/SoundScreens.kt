@@ -66,8 +66,8 @@ fun EqScreen(nav: Nav, sheet: Boolean = false, section: String = "all") {
     val st by Playback.state.collectAsState()
     val s = settings.sound
     var tab by remember { mutableStateOf(0) }
-    val result = remember(s, st.usb) { Eq.filters(s, st.usb || !s.autoEqOnlyUsb) }
-    val correction = remember(s, st.usb) { if (Eq.autoEqActive(s, st.usb || !s.autoEqOnlyUsb)) s.autoEq?.filters?.filter { it.on } else null }
+    val result = remember(s, st.usb) { Eq.filters(s, st.usb) }
+    val correction = remember(s, st.usb) { if (Eq.autoEqActive(s, st.usb)) s.autoEq?.filters?.filter { it.on } else null }
     val preamp = remember(result) { Eq.autoPreampDb(result) }
     ScreenShell(sheet, Color(0xFF2B1A0C), C.Amber) {
         LazyColumn(Modifier.fillMaxSize().then(if (sheet) Modifier else Modifier.statusBarsPadding()), contentPadding = PaddingValues(bottom = 20.dp)) {
@@ -157,7 +157,7 @@ fun EqScreen(nav: Nav, sheet: Boolean = false, section: String = "all") {
                     }
                     SettingRow("Limiter", "Stops loud boosts from clipping") { Toggle(s.limiter, "Limiter") { on -> AppState.updateSound { it.copy(limiter = on) } } }
                     SettingRow("Reset everything", "Flat EQ, tone, width and balance") {
-                        RoundButton(I.Reset, "Reset sound", { AppState.updateSound { SoundSettings(autoEq = it.autoEq, autoEqOn = it.autoEqOn, autoEqOnlyUsb = it.autoEqOnlyUsb) } }, 40.dp)
+                        RoundButton(I.Reset, "Reset sound", { AppState.updateSound { SoundSettings(autoEq = it.autoEq, autoEqOn = it.autoEqOn, autoEqOnlyUsb = it.autoEqOnlyUsb, autoEqDevice = it.autoEqDevice) } }, 40.dp)
                     }
                     Text("Knobs: drag left or right, double-tap to reset. Faders: drag the metal cap, double-tap to reset. With any effect on, USB Direct still skips Android's mixer but processes in 32-bit, so it is no longer bit-perfect.", style = body(12.sp, color = C.TextMid).copy(lineHeight = 18.sp))
                 }
@@ -248,6 +248,8 @@ fun EarphonesScreen(nav: Nav, sheet: Boolean = false) {
                         Modifier.fillMaxWidth().glass(RoundedCornerShape(24.dp))
                             .padding(16.dp),
                     ) {
+                        Text("CONNECTED NOW: ${DeviceLab.kindName(OutputNow.kind).uppercase()}${if (OutputNow.kind != "speaker") " · " + OutputNow.name.uppercase() else ""}", style = mono(10.sp, FontWeight.Bold, C.AmberText))
+                        Spacer(Modifier.height(8.dp))
                         Text("ACTIVE PROFILE", style = eyebrow(Color(0xFFA9E9F0)))
                         Spacer(Modifier.height(4.dp))
                         Text(profile?.name ?: "No correction", style = display(17.sp))
@@ -259,13 +261,21 @@ fun EarphonesScreen(nav: Nav, sheet: Boolean = false) {
                                 Toggle(s.autoEqOn, "Correction") { on -> AppState.updateSound { it.copy(autoEqOn = on) } }
                             }
                             Spacer(Modifier.height(8.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text("Only with the USB DAC", style = body(14.sp, FontWeight.Bold))
-                                    Text("These earphones are on the DAC; off = always", style = body(12.sp, color = C.TextMid))
+                            val usbNow = Playback.state.collectAsState().value.usb
+                            val bound = when (s.autoEqDevice) { "" -> if (s.autoEqOnlyUsb) "usb" else "any"; else -> s.autoEqDevice }
+                            Text("Use it on", style = body(14.sp, FontWeight.Bold))
+                            Spacer(Modifier.height(6.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf("usb" to "USB DAC", "wired" to "3.5 mm", "bt" to "Bluetooth", "any" to "Every output").forEach { (k, label) ->
+                                    Chip(label, bound == k) { AppState.updateSound { it.copy(autoEqDevice = k, autoEqOnlyUsb = k == "usb") } }
                                 }
-                                Toggle(s.autoEqOnlyUsb, "Only with the USB DAC") { on -> AppState.updateSound { it.copy(autoEqOnlyUsb = on) } }
                             }
+                            Spacer(Modifier.height(6.dp))
+                            val on = Eq.autoEqActive(s, usbNow)
+                            Text(
+                                if (on) "Applied now (${OutputNow.name})" else "Not applied now: you are on ${OutputNow.name}. Pick that above to use it there.",
+                                style = body(12.sp, FontWeight.SemiBold, if (on) C.OkText else C.AmberText),
+                            )
                         }
                     }
                     if (profile != null) {
@@ -306,7 +316,8 @@ fun EarphonesScreen(nav: Nav, sheet: Boolean = false) {
                             scope.launch {
                                 val p = AutoEq.fetch(e)
                                 if (p == null) status = "Couldn't download that profile." else {
-                                    AppState.updateSound { it.copy(autoEq = p, autoEqOn = true) }
+                                    // The correction belongs to the earphones on the output in use now.
+                                    AppState.updateSound { it.copy(autoEq = p, autoEqOn = true, autoEqDevice = if (OutputNow.kind == "speaker") "any" else OutputNow.kind) }
                                     status = ""; q = ""
                                 }
                             }

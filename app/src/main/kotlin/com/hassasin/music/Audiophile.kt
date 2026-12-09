@@ -514,6 +514,11 @@ fun LazyListScope.audiophileItems(nav: Nav, s: AppSettings, ctx: Context) {
                 else -> "Songs at a rate the DAC lacks are converted by the app to its nearest higher rate, so nothing above the song is lost. Songs at rates it has stay bit-perfect."
             }) { k -> AppState.update { it.copy(usbResample = k) }; Playback.rebuildAudio("usb rates") }
     }
+    if (s.output == "hidirect") item {
+        SettingRow("Hi-Res Direct: reach the direct path", if (s.hiDirectUpsample) "Songs at a rate Android would mix are upsampled by the app (×2 or ×4, 64-bit sinc) to the lowest rate it sends direct" else "Off: such songs keep their rate and go through Android's mixer") {
+            Toggle(s.hiDirectUpsample, "Reach the direct path") { v -> AppState.update { it.copy(hiDirectUpsample = v) }; Playback.rebuildAudio("hi-res direct rates") }
+        }
+    }
     item { SettingRow("Output: ${Outputs.of(s.output).title}", "How the sound leaves the phone: Phone, Hi-Res, Direct, USB DAC or Battery saver") { RoundButton(I.Plug, "Output", { nav.go(Route.Sound(5)) }, 40.dp) } }
     item {
         SettingRow("Direct Volume Control", if (s.dvc) "The app sets the volume in 64-bit; Android's stays at full. Now ${Dvc.label()}" else "Android sets the volume") {
@@ -533,7 +538,7 @@ fun LazyListScope.audiophileItems(nav: Nav, s: AppSettings, ctx: Context) {
     item {
         Column(Modifier.fillMaxWidth().raised().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf(
-                "Bit-perfect through the phone's own jack, unless the phone allows Direct output (Direct appears under Output when it does)",
+                "Bit-perfect through the phone's own jack or speaker, unless Android routes Hi-Res Direct to its direct output (Test my setup shows what Android reports)",
                 "Choosing the Bluetooth codec from an app: that is in Developer options",
                 "Native DSD through the phone's jack or Bluetooth (it is converted to PCM there), and MQA unfolding",
             ).forEach { Text("• $it", style = body(12.sp, color = C.TextMid)) }

@@ -103,8 +103,19 @@ data class DeviceProfile(
     val limits: List<String> = emptyList(),
     /** Settings chosen by hand for this device (null = the recommended ones). */
     val tuning: Tuning? = null,
+    /** Rates Android reports a direct path for in 32-bit PCM (Hi-Res Direct). */
+    val hiresDirect: List<Int> = emptyList(),
+    /** The app volume (DVC step) last used on this device (-1 = none yet). */
+    val dvcStep: Int = -1,
 ) {
     val complete: Boolean get() = testedAt > 0 && (kind != "usb" || rates.isNotEmpty())
+}
+
+/** The output in use now (kept by DeviceLab), for things that depend on it: the earphone correction. */
+object OutputNow {
+    @Volatile var key = ""
+    @Volatile var kind = "speaker"
+    @Volatile var name = "Phone speaker"
 }
 
 object DeviceLab {
@@ -123,6 +134,9 @@ object DeviceLab {
     @Volatile private var loaded = false
     @Volatile private var watching = false
     @Volatile private var lastApplied: String? = null
+    /** DVC levels for headphones never connected before: -36 dB, and at most -24 dB when copied from Android's volume. */
+    private const val SAFE_STEP = 12
+    private const val SAFE_MAX_STEP = 18
     @Volatile private var appliedAt = 0L
 
     fun load() {
@@ -325,13 +339,17 @@ object DeviceLab {
         }
         progress("Checking what plays without mixing…")
         val unmixed = unmixedFormats(am)
+        progress("Testing which rates Android sends direct…")
+        OutputNow.key = cur.key
+        AndroidDirectSession.forget()
+        val hiresDirect = if (cur.kind == "bt") emptyList() else AndroidDirectSession.RATES.filter { AndroidDirectSession.isDirect(it) }
         val offload = if (cur.kind == "bt") emptyList() else Outputs.offloadCodecs(context)
         val notes = when (cur.kind) {
             "bt" -> listOf("Android does not let apps read the Bluetooth codec (LDAC, aptX, AAC or SBC). Choose it in Developer options → Bluetooth audio codec.")
             "speaker" -> listOf("The phone's own speaker tuning (Phone output) makes small speakers sound fuller.")
             else -> emptyList()
         }
-        return DeviceProfile(cur.key, cur.kind, cur.name, System.currentTimeMillis(), rates = rates, bits = bits, mixerRate = mixer, direct = direct, unmixed = unmixed, offload = offload, notes = notes)
+        return DeviceProfile(cur.key, cur.kind, cur.name, System.currentTimeMillis(), rates = rates, bits = bits, mixerRate = mixer, direct = direct, unmixed = unmixed, offload = offload, notes = notes, hiresDirect = hiresDirect)
     }
 
     /** Formats Android says it can play on the current route without mixing (Android 13+). */
@@ -365,7 +383,8 @@ object DeviceLab {
             }
             "bt" -> add("Bluetooth re-encodes all sound; how much survives depends on the codec")
             else -> {
-                if (!p.direct) add("Android mixes everything at ${khz(p.mixerRate.coerceAtLeast(1))} kHz: no bit-perfect sound through the ${if (p.kind == "wired") "jack" else "speaker"}")
+                if (!p.direct && p.hiresDirect.isEmpty()) add("Android mixes everything at ${khz(p.mixerRate.coerceAtLeast(1))} kHz: no bit-perfect sound through the ${if (p.kind == "wired") "jack" else "speaker"}")
+                else if (p.hiresDirect.isNotEmpty() && p.hiresDirect.min() > 48_000) add("Android sends only ${khz(p.hiresDirect.min())} kHz and up direct: 44.1 and 48 kHz songs are upsampled by the app (×2 or ×4) to reach the direct path, or mixed if you turn that off")
             }
         }
     }
@@ -375,7 +394,11 @@ object DeviceLab {
     /** The recommended settings for a device (its own, if chosen by hand). */
     fun tuningFor(p: DeviceProfile): Tuning = p.tuning ?: when (p.kind) {
         "usb" -> Tuning("usb", dvc = false, resampler = AppState.settings.value.appResampler, dsdMode = "dop", usbResample = "auto")
-        "wired" -> if (p.direct) Tuning("direct", dvc = true, resampler = false) else Tuning("hires", dvc = true, resampler = true)
+        "wired" -> when {
+            p.hiresDirect.isNotEmpty() -> Tuning("hidirect", dvc = false, resampler = false)
+            p.direct -> Tuning("direct", dvc = false, resampler = false)
+            else -> Tuning("hires", dvc = false, resampler = true)
+        }
         "bt" -> Tuning("tuned", dvc = false, resampler = false)
         else -> Tuning("tuned", dvc = false, resampler = true)
     }
@@ -391,8 +414,9 @@ object DeviceLab {
         AppState.update { it.copy(appResampler = t.resampler, dsdMode = t.dsdMode, usbResample = t.usbResample) }
         if (t.dvc && !s.dvc) {
             val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-            val db = runCatching { am.getStreamVolumeDb(AudioManager.STREAM_MUSIC, am.getStreamVolume(AudioManager.STREAM_MUSIC), AudioDeviceInfo.TYPE_WIRED_HEADPHONES) }.getOrDefault(-40f)
-            val step = (Dvc.STEPS + db / Dvc.DB_PER_STEP).roundToInt().coerceIn(0, 20)
+            val db = runCatching { am.getStreamVolumeDb(AudioManager.STREAM_MUSIC, am.getStreamVolume(AudioManager.STREAM_MUSIC), AudioDeviceInfo.TYPE_WIRED_HEADPHONES) }.getOrDefault(Float.NaN)
+            // Some phones answer 0 dB (or nothing) here: then start at a safe level, never loud.
+            val step = if (!db.isFinite() || db > -6f) SAFE_STEP else (Dvc.STEPS + db / Dvc.DB_PER_STEP).roundToInt().coerceIn(0, SAFE_MAX_STEP)
             AppState.update { it.copy(dvcStep = step) }
             Dvc.enable(context, true)
         } else if (!t.dvc && s.dvc) Dvc.enable(context, false)
@@ -412,10 +436,10 @@ object DeviceLab {
         val app = context.applicationContext
         val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         am.registerAudioDeviceCallback(object : AudioDeviceCallback() {
-            override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) { changed(app) }
-            override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) { changed(app) }
+            override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) { switched(app); changed(app) }
+            override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) { switched(app); changed(app) }
         }, Handler(Looper.getMainLooper()))
-        scope.launch { Playback.state.map { it.dacPresent to it.dacAllowed }.distinctUntilChanged().collect { changed(app) } }
+        scope.launch { Playback.state.map { it.dacPresent to it.dacAllowed }.distinctUntilChanged().collect { withContext(Dispatchers.Main) { switched(app) }; changed(app) } }
         // Settings changed by hand while a device is in use become that device's own.
         scope.launch {
             AppState.settings.map { currentTuning(it) }.distinctUntilChanged().debounce(2000).collect { t ->
@@ -429,6 +453,40 @@ object DeviceLab {
     }
 
     private var pending: Job? = null
+
+    /**
+     * At once when the output changes (before any tuning): headphones never start loud. With DVC (Android's volume
+     * held at full) each device keeps its own app volume, and headphones new to the app start at -36 dB. Without
+     * DVC Android keeps a volume per device itself; headphones it is the first time for start at most at a third.
+     */
+    private fun switched(app: Context) {
+        val cur = current(app)
+        val prevKey = OutputNow.key
+        if (prevKey == cur.key) return
+        val s = AppState.settings.value
+        if (prevKey.isNotEmpty() && s.dvc) {
+            val prev = profiles.value[prevKey] ?: DeviceProfile(prevKey, OutputNow.kind, OutputNow.name)
+            put(prev.copy(dvcStep = s.dvcStep))
+        }
+        OutputNow.key = cur.key; OutputNow.kind = cur.kind; OutputNow.name = cur.name
+        AndroidDirectSession.forget()
+        android.util.Log.i(TAG, "output switched to ${cur.kind} \"${cur.name}\"")
+        SoundState.set(s.sound) // a correction chosen for one device turns on or off
+        val headphones = cur.kind == "wired" || cur.kind == "bt"
+        val known = profiles.value[cur.key]
+        val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        if (s.dvc && cur.kind != "usb") {
+            val step = known?.dvcStep?.takeIf { it >= 0 } ?: if (headphones) minOf(s.dvcStep, SAFE_STEP) else s.dvcStep
+            Dvc.setStep(step)
+            runCatching { am.setStreamVolume(AudioManager.STREAM_MUSIC, am.getStreamMaxVolume(AudioManager.STREAM_MUSIC), 0) }
+        } else if (headphones && known == null) {
+            val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            val now = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+            val safe = (max / 3.0).roundToInt().coerceAtLeast(1)
+            if (now > safe) runCatching { am.setStreamVolume(AudioManager.STREAM_MUSIC, safe, 0) }
+            put(DeviceProfile(cur.key, cur.kind, cur.name))
+        }
+    }
 
     private fun changed(app: Context) {
         pending?.cancel()
@@ -550,6 +608,14 @@ object LibraryQuality {
                 val mixer = p?.mixerRate?.takeIf { it > 0 } ?: 48_000
                 when {
                     e.dsd -> Outcome(1, "DSD → PCM ${khz(DsdPlayback.bestPcmRate(e.rate))} kHz, then ${khz(mixer)} kHz")
+                    s.output == "hidirect" && p != null -> {
+                        val up = listOf(2, 4, 8).map { rate * it }.firstOrNull { it in p.hiresDirect }
+                        when {
+                            rate in p.hiresDirect -> Outcome(0, "Direct at ${khz(rate)} kHz, 32-bit (bit-perfect)")
+                            s.hiDirectUpsample && up != null -> Outcome(1, "Upsampled ${khz(rate)} → ${khz(up)} kHz, then direct")
+                            else -> Outcome(1, "No direct path at ${khz(rate)} kHz: mixed at ${khz(mixer)} kHz")
+                        }
+                    }
                     s.output == "direct" && p?.direct == true ->
                         if (rate == mixer) Outcome(0, "Bit-perfect (Direct)") else Outcome(1, "App converts ${khz(rate)} → ${khz(mixer)} kHz (Direct)")
                     rate == mixer -> Outcome(1, if (s.output == "hires") "32-bit float into Android's mixer" else "Into Android's mixer at its own rate")
@@ -652,7 +718,8 @@ fun QualityLabScreen(nav: Nav) {
                                 ResultRow("Android mixes at", "${khz(p.mixerRate.coerceAtLeast(1))} kHz")
                                 ResultRow("Device rates", if (p.rates.isEmpty()) "Any (Android converts)" else p.rates.joinToString(" · ") { khz(it) } + " kHz")
                                 if (p.bits.isNotEmpty()) ResultRow("Bit depth", p.bits.joinToString(" / ") + "-bit")
-                                if (p.kind != "bt") ResultRow("Direct (phone)", if (p.direct) "Possible: the app can skip Android's mixer" else "Not on this phone", if (p.direct) 0 else 2)
+                                if (p.kind != "bt") ResultRow("Hi-Res Direct", if (p.hiresDirect.isEmpty()) "Android mixes every rate on this output" else "Direct (tested) at ${p.hiresDirect.joinToString(" · ") { khz(it) }} kHz, 32-bit" + (if (p.hiresDirect.min() > 48_000) "; lower rates are upsampled to reach it" else ""), if (p.hiresDirect.isEmpty()) 2 else 0)
+                                if (p.kind != "bt") ResultRow("Exclusive (MMAP)", if (p.direct) "Possible (at the hardware's fixed rate)" else "Not on this phone", if (p.direct) 1 else 2)
                                 ResultRow("Direct path", if (p.unmixed.isEmpty()) "Android reports none: everything goes through its mixer" else "Android reports one for " + p.unmixed.joinToString(", "))
                                 if (p.offload.isNotEmpty()) ResultRow("Battery saver", p.offload.joinToString(", ") + " decoded by the audio chip")
                             }

@@ -21,8 +21,13 @@ object Outputs {
             effects = true, tags = listOf("Default", "App effects", "Battery: low"),
         ),
         OutputMode(
-            "direct", "Direct (phone)",
-            "Skips Android's mixer and the phone's sound processing: the app writes straight into the phone's audio hardware (speaker or wired).",
+            "hidirect", "Hi-Res Direct",
+            "The song's own rate in 32-bit to Android's direct output: no mixer, no resampling, no phone processing, where the phone allows it (many Qualcomm phones, speaker and 3.5 mm jack). The same path Poweramp's Hi-Res output and UAPP's direct driver use.",
+            effects = true, tags = listOf("Native rate", "No mixer", "App effects", "Battery: low"),
+        ),
+        OutputMode(
+            "direct", "Exclusive (MMAP)",
+            "Android's low-latency exclusive stream (MMAP): skips the mixer and the phone's processing, at the hardware's fixed rate; other rates are converted by the app.",
             effects = true, tags = listOf("No phone processing", "App effects", "Battery: medium"),
         ),
         OutputMode(
@@ -50,7 +55,7 @@ object Outputs {
     fun of(key: String): OutputMode = ALL.firstOrNull { it.key == key } ?: ALL.first()
 
     /** The options this phone can use: Direct (phone) only where the phone allows it. */
-    fun shown(): List<OutputMode> = ALL.filter { it.key != "direct" || PhoneDirectSession.available == true }
+    fun shown(): List<OutputMode> = ALL.filter { (it.key != "direct" || PhoneDirectSession.available == true) && (it.key != "hidirect" || AndroidDirectSession.supported && AndroidDirectSession.RATES.any { r -> AndroidDirectSession.isDirect(r) } || AppState.settings.value.output == "hidirect") }
 
     /** Codecs the phone's audio chip can decode itself (offload), checked with Android. */
     fun offloadCodecs(context: Context): List<String> {
@@ -75,6 +80,10 @@ object Outputs {
             "offload" -> offloadCodecs(context).let { c ->
                 if (c.isEmpty()) "On this phone: not available; plays as Phone."
                 else "On this phone: works for ${c.joinToString(" and ")} files.${if ("FLAC" !in c) " FLAC files play as Phone." else ""}"
+            }
+            "hidirect" -> AndroidDirectSession.RATES.filter { AndroidDirectSession.isDirect(it) }.let { r ->
+                if (r.isEmpty()) "On this phone and output: Android mixes every rate (no direct path for apps)."
+                else "On this output: direct at ${r.joinToString(" · ") { khz(it) }} kHz (tested)." + if (r.min() > 48_000) " 44.1 and 48 kHz songs are upsampled to reach it." else ""
             }
             "direct" -> "On this phone: the hardware runs at $mixer. Songs at that rate arrive untouched; others are converted by the app's own high-quality converter. Not for Bluetooth."
             "usb_android" -> when (val d = AndroidBitPerfect.describe(context)) {

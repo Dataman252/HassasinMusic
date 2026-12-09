@@ -89,6 +89,8 @@ data class AppSettings(
     val autoTune: Boolean = true,
     /** USB DAC, songs at a rate it lacks: "auto" (app converts to its nearest rate), "max" (everything to its highest), "off" (Android). */
     val usbResample: String = "auto",
+    /** Hi-Res Direct: upsample songs whose own rate Android would mix, to the lowest multiple it sends direct. */
+    val hiDirectUpsample: Boolean = true,
 )
 
 /** Settings put aside while Pure mode is on. */

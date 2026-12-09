@@ -130,6 +130,14 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.13" to listOf(
+            "Hi-Res Direct output (3.5 mm jack and speaker): 32-bit at the song's rate to Android's direct output, no mixer. Shown only on phones where the app's test proves Android really sends it direct; songs at a rate it would mix are upsampled (×2 or ×4) to reach it",
+            "Playback that gets stuck (seen with Bluetooth) restarts itself after 3 seconds",
+            "Headphones never start loud: each device keeps its own volume, and headphones new to the app start low",
+            "Auto-tuning no longer turns on Direct Volume Control by itself",
+            "Earphone correction: shows what is connected, and applies on the output you chose it for (USB DAC, 3.5 mm, Bluetooth or every output)",
+            "'Direct (phone)' is now called 'Exclusive (MMAP)', which is what it is",
+        ),
         "0.12" to listOf(
             "Test my setup: the app tests the connected DAC, earphones, Bluetooth or speaker and finds its limits (rates, bit depth, native DSD, stability)",
             "It then sets itself up for that device, and remembers your own changes per device",

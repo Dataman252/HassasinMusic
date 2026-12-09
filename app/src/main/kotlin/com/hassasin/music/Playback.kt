@@ -83,7 +83,7 @@ private class MusicRenderersFactory(context: Context) : DefaultRenderersFactory(
         return FlacOffloadSink(UsbAudioSink(context, android, SoundEngine(forUsb = true)) {
             val s = AppState.settings.value
             // During a call the DAC belongs to Android, so the call uses your earphones and the DAC's microphone.
-            UsbOutputSettings(enabled = s.output == "usb" && !Playback.callActive && !Playback.labHold, phoneDirect = s.output == "direct" && !Playback.callActive, volumeDb = s.dacVolumeDb, maxDb = s.dacMaxDb)
+            UsbOutputSettings(enabled = s.output == "usb" && !Playback.callActive && !Playback.labHold, phoneDirect = s.output == "direct" && !Playback.callActive, androidDirect = s.output == "hidirect" && !Playback.callActive, volumeDb = s.dacVolumeDb, maxDb = s.dacMaxDb)
         })
     }
 }
@@ -189,7 +189,7 @@ object Playback {
         player.shuffleModeEnabled = s.shuffle
         player.repeatMode = when (s.repeat) { 1 -> Player.REPEAT_MODE_ALL; 2 -> Player.REPEAT_MODE_ONE; else -> Player.REPEAT_MODE_OFF }
         // Four times a second with the screen on; once a second with it off (battery).
-        scope.launch { while (true) { tick(); SleepTimer.tick(); PlayCounter.tick(current(), player.isPlaying); delay(if (Power.screenOn) 250 else 1000) } }
+        scope.launch { while (true) { tick(); SleepTimer.tick(); PlayCounter.tick(current(), player.isPlaying); stallCheck(); delay(if (Power.screenOn) 250 else 1000) } }
         scope.launch { while (true) { delay(1000); if (player.isPlaying) Reports.onPlaybackSecond(appContext) } }
         // Speed/pitch and ReplayGain follow their settings.
         scope.launch {
@@ -269,6 +269,32 @@ object Playback {
 
     fun isReady() = ::player.isInitialized
     fun main(block: () -> Unit) { main.post(block) }
+
+    private var stallPos = -1L
+    private var stallSince = 0L
+    private var stallFixes = 0
+
+    /**
+     * Playback that says it is playing but whose position stopped moving (seen with Bluetooth): after 3 s the
+     * player seeks to where it is, which restarts the output, exactly what fixes it by hand. Also when it sits in
+     * buffering for 8 s. Each time is logged with the output in use, and reported if reports are on.
+     */
+    private fun stallCheck() {
+        if (!::player.isInitialized || !player.playWhenReady || player.mediaItemCount == 0) { stallSince = 0; stallPos = -1; return }
+        val state = player.playbackState
+        if (state != Player.STATE_READY && state != Player.STATE_BUFFERING) { stallSince = 0; stallPos = -1; return }
+        val pos = player.currentPosition
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (pos != stallPos) { stallPos = pos; stallSince = now; return }
+        val limit = if (state == Player.STATE_BUFFERING) 8000 else 3000
+        if (stallSince == 0L || now - stallSince < limit) return
+        stallSince = now
+        stallFixes++
+        val where = "${if (state == Player.STATE_BUFFERING) "buffering" else "playing"} at ${pos / 1000} s of \"${current()?.title}\" (${current()?.formatLabel}), output ${AppState.settings.value.output}${if (UsbLive.active) " / ${UsbLive.kind}" else ""}, device ${AudioPathInfo.device(appContext)}"
+        Log.w(TAG, "stuck $where: restarting the output (fix $stallFixes)")
+        Reports.onPlayerError(appContext, IllegalStateException("Playback stuck, $where"))
+        if (stallFixes % 3 == 0) rebuildAudio("stuck again") else player.seekTo(pos)
+    }
     /** Told when the app volume (DVC) changes, so the media session can show it. */
     @Volatile var dvcListener: (() -> Unit)? = null
     fun onDvcChanged() { main.post { dvcListener?.invoke() } }
@@ -352,6 +378,8 @@ object Playback {
             !wantUsb && UsbLive.active && UsbLive.kind == "usb" -> rebuildAudio("direct output off")
             UsbLive.active && UsbLive.kind == "phone" && (s.output != "direct" || callActive || wantUsb) -> rebuildAudio("phone direct off")
             !wantUsb && s.output == "direct" && !callActive && !UsbLive.active && (force || rebuildsForTrack < 2) -> { rebuildsForTrack++; rebuildAudio("phone direct") }
+            UsbLive.active && UsbLive.kind == "android" && (s.output != "hidirect" || callActive || wantUsb) -> rebuildAudio("hi-res direct off")
+            !wantUsb && s.output == "hidirect" && !callActive && !UsbLive.active && (force || rebuildsForTrack < 2) -> { rebuildsForTrack++; rebuildAudio("hi-res direct") }
         }
     }
 
@@ -413,7 +441,7 @@ object Playback {
             shuffle = player.shuffleModeEnabled,
             repeat = AppState.settings.value.repeat,
             usb = UsbLive.active && UsbLive.kind == "usb",
-            phoneDirect = UsbLive.active && UsbLive.kind == "phone",
+            phoneDirect = UsbLive.active && (UsbLive.kind == "phone" || UsbLive.kind == "android"),
             usbPath = UsbLive.path,
             untouched = UsbLive.untouched,
             dacPresent = dac != null,
