@@ -241,12 +241,19 @@ class UsbDacSession private constructor(
         androidMute = readMute()
     }
 
+    /**
+     * Hands the DAC back the way Android expects a USB DAC: Android turns the sound down in software and never
+     * uses the DAC's own volume, so the DAC goes back at full volume and unmuted. (Putting back the level found
+     * when the app took the DAC was not safe: after an earlier session, or the app being stopped mid-song, that
+     * level was the app's own, sometimes muted, and Android's sound came out silent.)
+     */
     private fun restoreAndroidState() {
         if (androidRate > 0) setClock(androidRate)
-        for ((ch, raw) in androidVolume) {
-            conn.controlTransfer(0x21, 0x01, (0x02 shl 8) or ch, (layout.featureUnit shl 8) or layout.controlInterface, raw, 2, 1000)
-        }
-        androidMute?.let { setMute(it) }
+        val found = androidVolume.entries.joinToString { (ch, raw) -> "ch$ch ${"%.1f".format(((raw[0].toInt() and 0xFF) or (raw[1].toInt() shl 8)).toShort() / 256.0)} dB" }
+        val full = volumeRange?.second ?: 0.0
+        writeVolume(full)
+        setMute(false)
+        Log.i(TAG, "DAC handed back to Android at ${"%.1f".format(full)} dB, unmuted (it was at $found, mute ${androidMute} when taken)")
     }
 
     /** Volume limits in dB (min, max, step), from the first volume channel. */
