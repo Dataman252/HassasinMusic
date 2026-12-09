@@ -55,7 +55,7 @@ object Outputs {
     fun of(key: String): OutputMode = ALL.firstOrNull { it.key == key } ?: ALL.first()
 
     /** The options this phone can use: Direct (phone) only where the phone allows it. */
-    fun shown(): List<OutputMode> = ALL.filter { (it.key != "direct" || PhoneDirectSession.available == true) && (it.key != "hidirect" || AndroidDirectSession.supported && AndroidDirectSession.RATES.any { r -> AndroidDirectSession.isDirect(r) } || AppState.settings.value.output == "hidirect") }
+    fun shown(): List<OutputMode> = ALL.also { AndroidDirectSession.knownVersion }.filter { (it.key != "direct" || PhoneDirectSession.available == true) && (it.key != "hidirect" || AndroidDirectSession.supported && (AndroidDirectSession.knownDirectRates()?.isNotEmpty() ?: DirectHd.ready) || AppState.settings.value.output == "hidirect") }
 
     /** Codecs the phone's audio chip can decode itself (offload), checked with Android. */
     fun offloadCodecs(context: Context): List<String> {
@@ -81,8 +81,9 @@ object Outputs {
                 if (c.isEmpty()) "On this phone: not available; plays as Phone."
                 else "On this phone: works for ${c.joinToString(" and ")} files.${if ("FLAC" !in c) " FLAC files play as Phone." else ""}"
             }
-            "hidirect" -> AndroidDirectSession.RATES.filter { AndroidDirectSession.isDirect(it) }.let { r ->
-                if (r.isEmpty()) "On this phone and output: Android mixes every rate (no direct path for apps)."
+            "hidirect" -> AndroidDirectSession.knownDirectRates().let { r ->
+                if (r == null) "On this output: testing which rates Android sends direct…"
+                else if (r.isEmpty()) "On this phone and output: Android mixes every rate (no direct path for apps)."
                 else "On this output: direct at ${r.joinToString(" · ") { khz(it) }} kHz (tested)." + if (r.min() > 48_000) " 44.1 and 48 kHz songs are upsampled to reach it." else ""
             }
             "direct" -> "On this phone: the hardware runs at $mixer. Songs at that rate arrive untouched; others are converted by the app's own high-quality converter. Not for Bluetooth."

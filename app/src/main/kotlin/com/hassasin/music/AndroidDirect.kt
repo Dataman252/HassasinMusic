@@ -48,11 +48,24 @@ class AndroidDirectSession private constructor() : DirectOut {
          * to change the rate of a direct (or offloaded) stream, so asking it to is a reliable test. Tested once per
          * device and rate (a stream is created, not played).
          */
+        /** One of our direct streams is open: the phone's direct output takes one stream, so tests would all say "mixed". */
+        private fun busy() = UsbLive.active && UsbLive.kind == "android"
+
         fun isDirect(hz: Int): Boolean {
             if (!supported) return false
+            // While a direct stream plays, use what is known; otherwise try the rate (what Android gives is shown after).
+            if (busy()) return probed["${OutputNow.key}:$hz"] ?: true
             return probed.getOrPut("${OutputNow.key}:$hz") {
-                // With the Direct HD driver (proven safe on this phone), test with it: it asks for the direct output.
-                if (DirectHd.ready) return@getOrPut NativeDirectSession.isDirect(hz)
+                // A direct output the previous test (or song) used may not be released yet: a "mixed" answer is
+                // checked once more a moment later.
+                testOnce(hz) || run { android.os.SystemClock.sleep(300); testOnce(hz) }
+            }
+        }
+
+        private fun testOnce(hz: Int): Boolean {
+            // With the Direct HD driver (proven safe on this phone), test with it: it asks for the direct output.
+            if (DirectHd.ready) return NativeDirectSession.isDirect(hz)
+            run {
                 val t = runCatching {
                     val min = AudioTrack.getMinBufferSize(hz, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_32BIT)
                     AudioTrack.Builder().setAudioAttributes(attrs()).setAudioFormat(format(hz)).setBufferSizeInBytes(maxOf(min, hz * 8 / 10))
@@ -60,8 +73,34 @@ class AndroidDirectSession private constructor() : DirectOut {
                 }.getOrNull()
                 val direct = t != null && t.state == AudioTrack.STATE_INITIALIZED && probe(t, hz)
                 t?.release()
-                direct
+                return direct
             }
+        }
+
+        @Volatile private var knownFor = ""
+        @Volatile private var known: List<Int>? = null
+        /** Bumped when the tested rates arrive, so screens showing them redraw. */
+        private val knownVersionState = androidx.compose.runtime.mutableIntStateOf(0)
+        val knownVersion: Int get() = knownVersionState.intValue
+        @Volatile private var testing = false
+
+        /**
+         * The rates that go direct on the output in use, once tested (null while the test runs in the background:
+         * screens never wait for it).
+         */
+        fun knownDirectRates(): List<Int>? {
+            val key = OutputNow.key
+            if (knownFor == key) return known
+            if (!testing && supported && !busy()) {
+                testing = true
+                Thread {
+                    val r = RATES.filter { isDirect(it) }
+                    // A direct stream that started meanwhile spoils the answers: test again later.
+                    if (!busy()) { known = r; knownFor = key; android.os.Handler(android.os.Looper.getMainLooper()).post { knownVersionState.intValue++ } } else probed.clear()
+                    testing = false
+                }.start()
+            }
+            return null
         }
 
         /**
@@ -76,7 +115,7 @@ class AndroidDirectSession private constructor() : DirectOut {
         }
 
         /** Forget the tests (the output device changed). */
-        fun forget() = probed.clear()
+        fun forget() { probed.clear(); knownFor = "" }
 
         /** Rates worth testing, low to high. */
         val RATES = listOf(44_100, 48_000, 88_200, 96_000, 176_400, 192_000, 352_800, 384_000)

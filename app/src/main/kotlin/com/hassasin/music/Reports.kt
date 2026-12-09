@@ -47,7 +47,8 @@ object Reports {
     private var playedSec = 0
 
     fun canSend() = URL.isNotBlank()
-    fun allowed() = AppState.settings.value.helpImprove == 1
+    /** On unless turned off (0 = never chosen, 1 = on, 2 = off). */
+    fun allowed() = AppState.settings.value.helpImprove != 2
 
     /** Keeps a crash's details so the next start can report it. */
     fun installCrashHandler(context: Context) {
@@ -127,7 +128,7 @@ fun HelpImproveRow() {
                 Text("Help improve", style = body(14.sp, FontWeight.Bold))
                 Text("Send anonymous reports so problems on your phone can be fixed without asking you", style = body(12.sp, color = C.TextMid))
             }
-            Toggle(s.helpImprove == 1, "Help improve") { on -> AppState.update { it.copy(helpImprove = if (on) 1 else 2) } }
+            Toggle(s.helpImprove != 2, "Help improve") { on -> AppState.update { it.copy(helpImprove = if (on) 1 else 2) } }
         }
         Text("Sent: phone model, Android version, the output chain (formats and rates), what your phone supports, and error details. Never song names, file paths or accounts.", style = body(11.sp, color = C.TextLow))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

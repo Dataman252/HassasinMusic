@@ -275,7 +275,7 @@ object Playback {
     private var stallFixes = 0
 
     /**
-     * Playback that says it is playing but whose position stopped moving (seen with Bluetooth): after 3 s the
+     * Playback that says it is playing but whose position stopped moving (seen with Bluetooth): after 2 s the
      * player seeks to where it is, which restarts the output, exactly what fixes it by hand. Also when it sits in
      * buffering for 8 s. Each time is logged with the output in use, and reported if reports are on.
      */
@@ -286,14 +286,17 @@ object Playback {
         val pos = player.currentPosition
         val now = android.os.SystemClock.elapsedRealtime()
         if (pos != stallPos) { stallPos = pos; stallSince = now; return }
-        val limit = if (state == Player.STATE_BUFFERING) 8000 else 3000
+        // Right after an output switch (direct ↔ mixer can leave the speaker on the old one) a stall is caught sooner.
+        val justSwitched = now - outputSwitchedAt < 8000
+        val limit = if (state == Player.STATE_BUFFERING) 8000 else if (justSwitched) 1000 else 2000
         if (stallSince == 0L || now - stallSince < limit) return
         stallSince = now
         stallFixes++
-        val where = "${if (state == Player.STATE_BUFFERING) "buffering" else "playing"} at ${pos / 1000} s of \"${current()?.title}\" (${current()?.formatLabel}), output ${AppState.settings.value.output}${if (UsbLive.active) " / ${UsbLive.kind}" else ""}, device ${AudioPathInfo.device(appContext)}"
+        val where = "${if (state == Player.STATE_BUFFERING) "buffering" else "playing"} at ${pos / 1000} s of a ${current()?.formatLabel} song, output ${AppState.settings.value.output}${if (UsbLive.active) " / ${UsbLive.kind}" else ""}, device ${AudioPathInfo.deviceShort(appContext)}"
         Log.w(TAG, "stuck $where: restarting the output (fix $stallFixes)")
         Reports.onPlayerError(appContext, IllegalStateException("Playback stuck, $where"))
-        if (stallFixes % 3 == 0) rebuildAudio("stuck again") else player.seekTo(pos)
+        // Pause and play again: the output re-routes (what fixes it by hand). Every third time, rebuild the output.
+        if (stallFixes % 3 == 0) rebuildAudio("stuck again") else { player.pause(); main.postDelayed({ if (player.playWhenReady.not()) player.play() }, 150) }
     }
     /** Told when the app volume (DVC) changes, so the media session can show it. */
     @Volatile var dvcListener: (() -> Unit)? = null
@@ -338,7 +341,11 @@ object Playback {
     }
 
     /** The user picked another output: set it up and restart the sound at the same spot. */
+    /** When the output was last changed (for the stall check). */
+    @Volatile var outputSwitchedAt = 0L
+
     fun setOutput(mode: String) {
+        outputSwitchedAt = android.os.SystemClock.elapsedRealtime()
         AppState.update { it.copy(output = mode) }
         if (!::player.isInitialized) return
         applyOffload(mode)

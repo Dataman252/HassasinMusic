@@ -412,10 +412,10 @@ private fun WhatsNew(nav: Nav) {
             var sentNote by remember { mutableStateOf("") }
             Column(Modifier.fillMaxWidth().recessed(RoundedCornerShape(16.dp)).padding(12.dp)) {
                 Text("Help improve Hassasin Music", style = body(14.sp, FontWeight.Bold))
-                Text("Send anonymous reports (phone model, Android version, output formats, errors). Never song names, file paths or accounts.", style = body(12.sp, color = C.TextMid).copy(lineHeight = 17.sp))
+                Text("Send anonymous reports (phone model, Android version, output formats, errors). Never song names, file paths, accounts or device names. On unless you tap No thanks.", style = body(12.sp, color = C.TextMid).copy(lineHeight = 17.sp))
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Chip(if (s.helpImprove == 1) "Allowed ✓" else "Allow", s.helpImprove == 1) { AppState.update { it.copy(helpImprove = 1) } }
+                    Chip(if (s.helpImprove != 2) "On ✓" else "Turn on", s.helpImprove != 2) { AppState.update { it.copy(helpImprove = 1) } }
                     Chip("No thanks", s.helpImprove == 2) { AppState.update { it.copy(helpImprove = 2) } }
                     Chip(sentNote.ifBlank { "Send a report" }, false) {
                         if (!Reports.canSend()) OutputChain.share(context, OutputChain.report(context))

@@ -133,6 +133,8 @@ object Changelog {
         "0.14" to listOf(
             "Direct HD driver: Hi-Res Direct now asks Android for its direct output the way Poweramp's Hi-Res output does, so 32-bit at the song's rate skips the mixer on phones like vivo",
             "It is tested once per phone in a separate process (silently) before the player uses it; Test my setup shows the result",
+            "Stuck playback now restarts itself after 2 seconds",
+            "Help improve is on by default (anonymous reports: phone model, Android version, formats, errors; never song names, file paths, accounts or device names). Turn it off in Settings → About",
         ),
         "0.13" to listOf(
             "Hi-Res Direct output (3.5 mm jack and speaker): 32-bit at the song's rate to Android's direct output, no mixer. Shown only on phones where the app's test proves Android really sends it direct; songs at a rate it would mix are upsampled (×2 or ×4) to reach it",

@@ -145,7 +145,7 @@ object OutputChain {
         sb.appendLine("Mixer: ${am.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)} Hz, ${am.getProperty(AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER)} frames")
         sb.appendLine()
         sb.appendLine("CHAIN")
-        steps(context, st, s).forEach { sb.appendLine("  ${it.title}: ${it.detail}") }
+        steps(context, st, s).forEach { sb.appendLine("  ${it.title}: ${if (it.title == "Device") AudioPathInfo.deviceShort(context) else it.detail}") }
         sb.appendLine()
         sb.appendLine("OFFLOAD (chip decodes)")
         sb.appendLine("  Codecs: ${Outputs.offloadCodecs(context).ifEmpty { listOf("none") }.joinToString()}")

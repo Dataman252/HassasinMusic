@@ -81,6 +81,7 @@ object DirectHd {
             ready = true
             status = "Works on this phone"
             AndroidDirectSession.forget()
+            AndroidDirectSession.knownDirectRates()   // which rates go direct here, tested now while nothing plays
         } else {
             prefs.edit().putString(key(), if (result.startsWith("unsupported")) "unsupported" else "failed").apply()
             status = if (result.startsWith("unsupported")) "Not on this Android version" else "Turned off: the test failed on this phone"
@@ -198,7 +199,11 @@ class NativeDirectSession private constructor() : DirectOut {
     }
 
     private fun release() {
-        if (handle != 0L) { DirectHdNative.close(handle); handle = 0L }
+        if (handle != 0L) {
+            DirectHdNative.close(handle)
+            handle = 0L
+            SystemClock.sleep(250)
+        }
     }
 
     override fun close() = release()
