@@ -159,6 +159,9 @@ class UsbDacSession private constructor(
         /** Set once by the app, so a session can ask Android for its mixer rate. */
         @Volatile var context: Context? = null
 
+        /** True while the app will take the DAC again at once (the device test): give it back without a reset. */
+        @Volatile var keepAccess = false
+
         fun open(usb: UsbManager, device: UsbDevice): UsbDacSession? {
             if (!usb.hasPermission(device)) return null
             val conn = usb.openDevice(device) ?: return null
@@ -386,7 +389,17 @@ class UsbDacSession private constructor(
     }
 
     /** Stops, then hands the DAC back to Android. */
-    override fun close() {
+    override fun close() = close(handBack = !keepAccess)
+
+    /**
+     * Stops, then gives the DAC back. With [handBack] (Android will use the DAC next: another output, a call) it
+     * is reset, like re-plugging it: Android's audio service still holds the sound card it knew, and Linux cannot
+     * build the card again (with its playback device) until that one is let go, so a plain re-attach left Android
+     * playing into a half-made card, in silence. The reset makes Android see the DAC leave and come back. Android
+     * forgets the app's USB access with it: choosing USB DAC asks again (automatic if the app is the DAC's default).
+     * Without [handBack] (the app takes the DAC again at once) the kernel driver is simply re-attached.
+     */
+    fun close(handBack: Boolean) {
         hide()
         stopStream()
         runCatching { altInterface(0)?.let { conn.setInterface(it) } }
@@ -394,9 +407,12 @@ class UsbDacSession private constructor(
         val fd = conn.fileDescriptor
         for (intf in claimed) conn.releaseInterface(intf)
         claimed.clear()
-        // (A USB reset would also work but makes Android forget the app's USB access, so: reattach.)
-        for (intf in (0 until device.interfaceCount).map { device.getInterface(it) }.filter { it.interfaceClass == UsbConstants.USB_CLASS_AUDIO }.map { it.id }.distinct()) {
-            UsbAudioNative.reattachKernelDriver(fd, intf)
+        val reset = if (handBack) UsbAudioNative.resetDevice(fd) else -1
+        if (handBack) Log.i(TAG, "DAC handed back to Android by a USB reset: ${if (reset == 0) "done" else "failed ($reset), re-attaching instead"}")
+        if (reset != 0) {
+            for (intf in (0 until device.interfaceCount).map { device.getInterface(it) }.filter { it.interfaceClass == UsbConstants.USB_CLASS_AUDIO }.map { it.id }.distinct()) {
+                UsbAudioNative.reattachKernelDriver(fd, intf)
+            }
         }
         conn.close()
     }

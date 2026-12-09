@@ -231,6 +231,7 @@ object DeviceLab {
         val raw = runCatching { usb.openDevice(dac)?.let { c -> try { rawDsdOffered(c.rawDescriptors) } finally { c.close() } } }.getOrNull() ?: false
         val wasPlaying = Playback.state.value.playing
         progress("Taking the DAC from the player…")
+        UsbDacSession.keepAccess = true   // the player's session and the test's own pass the DAC on without a reset
         hold(true, false)
         try {
             val until = SystemClock.elapsedRealtime() + 4000
@@ -267,11 +268,13 @@ object DeviceLab {
                     notes = listOfNotNull(if (listed.isEmpty()) "This DAC does not list its rates, so the common ones were tried one by one" else null),
                 )
             } finally {
-                s.close()
+                // Back to the player's USB driver: no reset; to Android (another output chosen): a proper hand-back.
+                s.close(handBack = AppState.settings.value.output != "usb")
             }
         } finally {
             progress("Giving the DAC back to the player…")
             SystemClock.sleep(400)
+            UsbDacSession.keepAccess = false
             hold(false, wasPlaying)
         }
     }

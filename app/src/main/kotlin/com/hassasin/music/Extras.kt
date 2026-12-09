@@ -130,6 +130,10 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.14.6" to listOf(
+            "USB DAC via Android, Phone output and calls now really play through the DAC after USB DAC was used (the DAC is handed back like a re-plug; before, Android's sound went nowhere until you re-plugged it)",
+            "Afterwards Android asks again before USB DAC can be used; tick 'Always' for Hassasin Music to make it automatic",
+        ),
         "0.14.5" to listOf("USB DAC via Android (and Phone, and calls) after USB DAC: the DAC is handed back at full volume, unmuted, so Android's sound is heard"),
         "0.14.4" to listOf("Smooth switching between USB DAC and USB DAC via Android"),
         "0.14.3" to listOf(
