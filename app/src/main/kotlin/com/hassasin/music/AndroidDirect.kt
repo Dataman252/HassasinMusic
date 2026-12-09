@@ -38,6 +38,8 @@ class AndroidDirectSession private constructor() : DirectOut {
 
         /** Whether the stream playing now really runs on Android's direct output (null: not playing this way). */
         @Volatile var lastDirect: Boolean? = null
+        /** The stream playing now goes through the native Direct HD driver. */
+        @Volatile var lastNative = false
 
         private val probed = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
 
@@ -49,6 +51,8 @@ class AndroidDirectSession private constructor() : DirectOut {
         fun isDirect(hz: Int): Boolean {
             if (!supported) return false
             return probed.getOrPut("${OutputNow.key}:$hz") {
+                // With the Direct HD driver (proven safe on this phone), test with it: it asks for the direct output.
+                if (DirectHd.ready) return@getOrPut NativeDirectSession.isDirect(hz)
                 val t = runCatching {
                     val min = AudioTrack.getMinBufferSize(hz, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_32BIT)
                     AudioTrack.Builder().setAudioAttributes(attrs()).setAudioFormat(format(hz)).setBufferSizeInBytes(maxOf(min, hz * 8 / 10))
@@ -114,6 +118,7 @@ class AndroidDirectSession private constructor() : DirectOut {
         t.setVolume(gain)
         // Android refuses rate changes on a direct stream: that tells whether this one got the direct output.
         lastDirect = probe(t, hz)
+        lastNative = false
         track = t
         outRate = hz
         written = 0; headBase = 0; lastHead = 0; wraps = 0

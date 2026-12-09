@@ -83,7 +83,7 @@ object OutputChain {
         out += when {
             st.usb -> ChainStep("Output", "App USB driver → ${UsbLive.path.ifBlank { st.dacName }}", if (st.untouched) ChainStep.UNTOUCHED else ChainStep.CHANGED)
             st.phoneDirect && UsbLive.kind == "android" -> when (AndroidDirectSession.lastDirect) {
-                true -> ChainStep("Output", "Hi-Res Direct · ${khz(st.dacRate)} kHz 32-bit on Android's DIRECT output: no mixer${if (st.untouched) ", the song's own rate" else ", upsampled by the app to reach it"}", if (st.untouched) ChainStep.UNTOUCHED else ChainStep.CHANGED)
+                true -> ChainStep("Output", "Hi-Res Direct${if (AndroidDirectSession.lastNative) " (Direct HD driver)" else ""} · ${khz(st.dacRate)} kHz 32-bit on Android's DIRECT output: no mixer${if (st.untouched) ", the song's own rate" else ", upsampled by the app to reach it"}", if (st.untouched) ChainStep.UNTOUCHED else ChainStep.CHANGED)
                 else -> ChainStep("Output", "Hi-Res Direct asked, but Android mixes ${khz(st.dacRate)} kHz on this output (no direct path at this rate)", ChainStep.CHANGED)
             }
             st.phoneDirect -> ChainStep("Output", "Phone direct (exclusive) · ${khz(st.dacRate)} kHz${if (st.untouched) ", native rate" else ", converted by the app"}", if (st.untouched) ChainStep.UNTOUCHED else ChainStep.CHANGED)

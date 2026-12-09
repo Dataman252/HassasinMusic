@@ -21,6 +21,8 @@ import kotlinx.coroutines.withContext
 class App : Application() {
     override fun onCreate() {
         super.onCreate()
+        // The Direct HD test process only runs that test: no player, no library.
+        if (android.os.Build.VERSION.SDK_INT >= 28 && getProcessName().endsWith(":hdprobe")) return
         Store.init(this)
         LyricsRepo.init(this)
         ArtRepo.init(this)

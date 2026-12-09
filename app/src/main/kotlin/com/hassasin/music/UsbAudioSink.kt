@@ -172,7 +172,7 @@ class UsbAudioSink(
                 it.setVolumeDb(minOf(s.volumeDb, s.maxDb))
                 DacRates.known = it.supportedRates()
             }
-        } else if (wantKind == "android") AndroidDirectSession.open() else PhoneDirectSession.open()
+        } else if (wantKind == "android") NativeDirectSession.open() ?: AndroidDirectSession.open() else PhoneDirectSession.open()
         if (current == null) {
             useFallback()
             fallbackConfigure(inputFormat, specifiedBufferSize, outputChannels)

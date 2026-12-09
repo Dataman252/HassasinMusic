@@ -130,6 +130,10 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.14" to listOf(
+            "Direct HD driver: Hi-Res Direct now asks Android for its direct output the way Poweramp's Hi-Res output does, so 32-bit at the song's rate skips the mixer on phones like vivo",
+            "It is tested once per phone in a separate process (silently) before the player uses it; Test my setup shows the result",
+        ),
         "0.13" to listOf(
             "Hi-Res Direct output (3.5 mm jack and speaker): 32-bit at the song's rate to Android's direct output, no mixer. Shown only on phones where the app's test proves Android really sends it direct; songs at a rate it would mix are upsampled (×2 or ×4) to reach it",
             "Playback that gets stuck (seen with Bluetooth) restarts itself after 3 seconds",

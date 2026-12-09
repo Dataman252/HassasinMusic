@@ -1,0 +1,300 @@
+// Direct HD: Android's own (private) C++ AudioTrack with AUDIO_OUTPUT_FLAG_DIRECT, so 32-bit PCM at the song's
+// rate goes to the phone's direct output (no mixer). The public Java API cannot ask for that flag; this is the
+// route Poweramp's Hi-Res output and UAPP's direct driver take.
+//
+// Safety:
+//  - Nothing is loaded: libaudioclient and libutils are already in every app process; their exported symbols are
+//    read from memory (dl_iterate_phdr + the dynamic symbol table).
+//  - Only an exact, known AudioTrack::set() signature is used (the C++ mangled name spells out every parameter
+//    type). Any other Android version: not available, the app keeps its normal outputs.
+//  - The object lives under a strong reference (RefBase), like sp<AudioTrack>, and is released the same way.
+//  - The app first runs all of this once in a separate process (DirectHdProbeService): a crash there cannot take
+//    the player down, and turns the feature off for that phone build.
+#include <jni.h>
+#include <link.h>
+#include <elf.h>
+#include <string.h>
+#include <stdlib.h>
+#include <stdint.h>
+#include <unistd.h>
+#include <android/log.h>
+
+#define TAG "DirectHD"
+#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
+#define LOGW(...) __android_log_print(ANDROID_LOG_WARN, TAG, __VA_ARGS__)
+
+namespace {
+
+struct Lib {
+    uintptr_t base = 0, lo = 0, hi = 0;
+    const ElfW(Sym)* symtab = nullptr;
+    const char* strtab = nullptr;
+    uint32_t nsyms = 0;
+};
+
+struct FindCtx { const char* name; Lib* lib; bool found; };
+
+uint32_t gnuHashCount(const uint32_t* gh) {
+    uint32_t nbuckets = gh[0], symoffset = gh[1], bloomSize = gh[2];
+    const ElfW(Addr)* bloom = reinterpret_cast<const ElfW(Addr)*>(gh + 4);
+    const uint32_t* buckets = reinterpret_cast<const uint32_t*>(bloom + bloomSize);
+    const uint32_t* chains = buckets + nbuckets;
+    uint32_t last = 0;
+    for (uint32_t i = 0; i < nbuckets; i++) if (buckets[i] > last) last = buckets[i];
+    if (last < symoffset) return symoffset;
+    while ((chains[last - symoffset] & 1) == 0) last++;
+    return last + 1;
+}
+
+int phdrCallback(struct dl_phdr_info* info, size_t, void* data) {
+    auto* c = static_cast<FindCtx*>(data);
+    if (!info->dlpi_name) return 0;
+    const char* slash = strrchr(info->dlpi_name, '/');
+    const char* file = slash ? slash + 1 : info->dlpi_name;
+    if (strcmp(file, c->name) != 0) return 0;
+    Lib* l = c->lib;
+    l->base = info->dlpi_addr;
+    uintptr_t lo = UINTPTR_MAX, hi = 0;
+    const ElfW(Dyn)* dyn = nullptr;
+    for (int i = 0; i < info->dlpi_phnum; i++) {
+        const ElfW(Phdr)& p = info->dlpi_phdr[i];
+        if (p.p_type == PT_LOAD) {
+            uintptr_t a = l->base + p.p_vaddr;
+            if (a < lo) lo = a;
+            if (a + p.p_memsz > hi) hi = a + p.p_memsz;
+        } else if (p.p_type == PT_DYNAMIC) {
+            dyn = reinterpret_cast<const ElfW(Dyn)*>(l->base + p.p_vaddr);
+        }
+    }
+    l->lo = lo; l->hi = hi;
+    if (!dyn) return 1;
+    const uint32_t* gnu = nullptr;
+    const uint32_t* sysv = nullptr;
+    auto at = [&](ElfW(Addr) a) -> uintptr_t { return a < l->base ? l->base + a : a; };
+    for (const ElfW(Dyn)* d = dyn; d->d_tag != DT_NULL; d++) {
+        switch (d->d_tag) {
+            case DT_SYMTAB: l->symtab = reinterpret_cast<const ElfW(Sym)*>(at(d->d_un.d_ptr)); break;
+            case DT_STRTAB: l->strtab = reinterpret_cast<const char*>(at(d->d_un.d_ptr)); break;
+            case DT_GNU_HASH: gnu = reinterpret_cast<const uint32_t*>(at(d->d_un.d_ptr)); break;
+            case DT_HASH: sysv = reinterpret_cast<const uint32_t*>(at(d->d_un.d_ptr)); break;
+            default: break;
+        }
+    }
+    if (gnu) l->nsyms = gnuHashCount(gnu); else if (sysv) l->nsyms = sysv[1];
+    c->found = l->symtab && l->strtab && l->nsyms > 0;
+    return 1;
+}
+
+bool findLib(const char* name, Lib& out) {
+    FindCtx c{name, &out, false};
+    dl_iterate_phdr(phdrCallback, &c);
+    return c.found;
+}
+
+void* sym(const Lib& l, const char* name) {
+    for (uint32_t i = 0; i < l.nsyms; i++) {
+        const ElfW(Sym)& s = l.symtab[i];
+        if (s.st_shndx == SHN_UNDEF || s.st_value == 0) continue;
+        if (strcmp(l.strtab + s.st_name, name) == 0) return reinterpret_cast<void*>(l.base + s.st_value);
+    }
+    return nullptr;
+}
+
+// ---- The private interface (Android 13+ shape; Android 17 adds the log session id).
+// android::AudioTrack::set(audio_stream_type_t, unsigned int, audio_format_t, audio_channel_mask_t, size_t,
+//   audio_output_flags_t, wp<IAudioTrackCallback> const&, int, sp<IMemory> const&, bool, audio_session_t,
+//   transfer_type, audio_offload_info_t const*, AttributionSourceState const&, audio_attributes_t const*, bool,
+//   float, audio_port_handle_t[, std::string const& logSessionId])
+const char* SET_17 = "_ZN7android10AudioTrack3setE19audio_stream_type_tj14audio_format_t20audio_channel_mask_tm20audio_output_flags_tRKNS_2wpINS0_19IAudioTrackCallbackEEEiRKNS_2spINS_7IMemoryEEEb15audio_session_tNS0_13transfer_typeEPK20audio_offload_info_tRKNS_7content22AttributionSourceStateEPK18audio_attributes_tbfiRKNSt3__112basic_stringIcNSR_11char_traitsIcEENSR_9allocatorIcEEEE";
+const char* SET_13 = "_ZN7android10AudioTrack3setE19audio_stream_type_tj14audio_format_t20audio_channel_mask_tm20audio_output_flags_tRKNS_2wpINS0_19IAudioTrackCallbackEEEiRKNS_2spINS_7IMemoryEEEb15audio_session_tNS0_13transfer_typeEPK20audio_offload_info_tRKNS_7content22AttributionSourceStateEPK18audio_attributes_tbfi";
+
+typedef void (*CtorFn)(void* self, const void* attributionSource);
+typedef int (*Set17Fn)(void* self, int stream, uint32_t rate, uint32_t format, uint32_t channelMask, size_t frameCount, uint32_t flags,
+                       const void* callbackWp, int32_t notificationFrames, const void* sharedBufferSp, bool threadCanCallJava, int session,
+                       int transferType, const void* offloadInfo, const void* attributionSource, const void* attributes, bool doNotReconnect,
+                       float maxRequiredSpeed, int selectedDeviceId, const void* logSessionId);
+typedef int (*Set13Fn)(void* self, int stream, uint32_t rate, uint32_t format, uint32_t channelMask, size_t frameCount, uint32_t flags,
+                       const void* callbackWp, int32_t notificationFrames, const void* sharedBufferSp, bool threadCanCallJava, int session,
+                       int transferType, const void* offloadInfo, const void* attributionSource, const void* attributes, bool doNotReconnect,
+                       float maxRequiredSpeed, int selectedDeviceId);
+typedef int (*StatusFn)(void* self);
+typedef void (*VoidFn)(void* self);
+typedef ssize_t (*WriteFn)(void* self, const void* buffer, size_t size, bool blocking);
+typedef int (*GetPosFn)(void* self, uint32_t* position);
+typedef int (*SetVolFn)(void* self, float left, float right);
+typedef int (*SetRateFn)(void* self, uint32_t rate);
+typedef void (*RefFn)(const void* self, const void* id);
+
+struct Api {
+    bool ready = false;
+    int variant = 0; // 17 or 13
+    Lib ac, ut;
+    CtorFn ctor = nullptr;
+    void* set = nullptr;
+    StatusFn start = nullptr;
+    VoidFn stop = nullptr, pause = nullptr, flush = nullptr;
+    WriteFn write = nullptr;
+    GetPosFn getPosition = nullptr;
+    SetVolFn setVolume = nullptr;
+    SetRateFn setSampleRate = nullptr;
+    RefFn incStrong = nullptr, decStrong = nullptr;
+} api;
+
+bool resolve() {
+    if (api.ready) return true;
+    if (!findLib("libaudioclient.so", api.ac)) { LOGW("libaudioclient not found in the process"); return false; }
+    if (!findLib("libutils.so", api.ut)) { LOGW("libutils not found in the process"); return false; }
+    api.ctor = reinterpret_cast<CtorFn>(sym(api.ac, "_ZN7android10AudioTrackC1ERKNS_7content22AttributionSourceStateE"));
+    if ((api.set = sym(api.ac, SET_17))) api.variant = 17;
+    else if ((api.set = sym(api.ac, SET_13))) api.variant = 13;
+    api.start = reinterpret_cast<StatusFn>(sym(api.ac, "_ZN7android10AudioTrack5startEv"));
+    api.stop = reinterpret_cast<VoidFn>(sym(api.ac, "_ZN7android10AudioTrack4stopEv"));
+    api.pause = reinterpret_cast<VoidFn>(sym(api.ac, "_ZN7android10AudioTrack5pauseEv"));
+    api.flush = reinterpret_cast<VoidFn>(sym(api.ac, "_ZN7android10AudioTrack5flushEv"));
+    api.write = reinterpret_cast<WriteFn>(sym(api.ac, "_ZN7android10AudioTrack5writeEPKvmb"));
+    api.getPosition = reinterpret_cast<GetPosFn>(sym(api.ac, "_ZN7android10AudioTrack11getPositionEPj"));
+    api.setVolume = reinterpret_cast<SetVolFn>(sym(api.ac, "_ZN7android10AudioTrack9setVolumeEff"));
+    api.setSampleRate = reinterpret_cast<SetRateFn>(sym(api.ac, "_ZN7android10AudioTrack13setSampleRateEj"));
+    api.incStrong = reinterpret_cast<RefFn>(sym(api.ut, "_ZNK7android7RefBase9incStrongEPKv"));
+    api.decStrong = reinterpret_cast<RefFn>(sym(api.ut, "_ZNK7android7RefBase9decStrongEPKv"));
+    api.ready = api.ctor && api.set && api.start && api.stop && api.pause && api.flush && api.write && api.getPosition &&
+                api.setVolume && api.setSampleRate && api.incStrong && api.decStrong;
+    LOGI("private AudioTrack: %s (set variant %d)", api.ready ? "usable" : "not usable on this Android", api.variant);
+    return api.ready;
+}
+
+constexpr size_t OBJECT_BYTES = 32 * 1024;    // far more than sizeof(AudioTrack) on any version
+constexpr size_t ATTRIBUTION_BYTES = 2048;      // AttributionSourceState: all-zero is its empty value
+constexpr int AUDIO_STREAM_MUSIC = 3;
+constexpr uint32_t AUDIO_FORMAT_PCM_32_BIT = 0x3;
+constexpr uint32_t AUDIO_CHANNEL_OUT_STEREO = 0x3;
+constexpr uint32_t AUDIO_OUTPUT_FLAG_DIRECT = 0x1;
+constexpr int TRANSFER_SYNC = 3;
+constexpr int INVALID_OPERATION = -38;
+
+struct Track {
+    void* obj = nullptr;
+    void* ref = nullptr;   // the RefBase inside it
+    uint32_t rate = 0;
+    bool direct = false;
+};
+
+/** The RefBase sub-object: AudioTrack derives from it virtually, so its place is in the vtable (Itanium ABI). */
+void* refBaseOf(void* obj) {
+    auto vptr = *reinterpret_cast<intptr_t**>(obj);
+    if (!vptr || reinterpret_cast<uintptr_t>(vptr) < api.ac.lo || reinterpret_cast<uintptr_t>(vptr) >= api.ac.hi) return nullptr;
+    intptr_t off = vptr[-3];
+    if (off <= 0 || off >= static_cast<intptr_t>(OBJECT_BYTES) - 16) return nullptr;
+    auto* rb = static_cast<uint8_t*>(obj) + off;
+    // A RefBase starts with its own vtable pointer (in the same library) and its counters object.
+    uintptr_t rbv = *reinterpret_cast<uintptr_t*>(rb);
+    uintptr_t refs = *reinterpret_cast<uintptr_t*>(rb + sizeof(void*));
+    if (rbv < api.ac.lo || rbv >= api.ac.hi || refs == 0) return nullptr;
+    return rb;
+}
+
+Track* openTrack(uint32_t rate, size_t frameCount) {
+    if (!resolve()) return nullptr;
+    void* mem = calloc(1, OBJECT_BYTES);
+    if (!mem) return nullptr;
+    auto* attribution = static_cast<uint8_t*>(calloc(1, ATTRIBUTION_BYTES));
+    api.ctor(mem, attribution);
+    void* ref = refBaseOf(mem);
+    if (!ref) {
+        LOGW("unexpected object layout: not used");   // left as is: freeing a half-known object is not safe
+        free(attribution);
+        return nullptr;
+    }
+    api.incStrong(ref, mem);   // like sp<AudioTrack>: from here on RefBase owns its lifetime
+    uint8_t wpNull[16] = {0};   // wp<IAudioTrackCallback>: no callback
+    void* spNull = nullptr;     // sp<IMemory>: no shared buffer
+    uint8_t emptyString[32] = {0};   // std::string: empty
+    int status;
+    if (api.variant == 17) {
+        status = reinterpret_cast<Set17Fn>(api.set)(mem, AUDIO_STREAM_MUSIC, rate, AUDIO_FORMAT_PCM_32_BIT, AUDIO_CHANNEL_OUT_STEREO, frameCount,
+                                                   AUDIO_OUTPUT_FLAG_DIRECT, wpNull, 0, &spNull, false, 0, TRANSFER_SYNC, nullptr, attribution,
+                                                   nullptr, false, 1.0f, 0, emptyString);
+    } else {
+        status = reinterpret_cast<Set13Fn>(api.set)(mem, AUDIO_STREAM_MUSIC, rate, AUDIO_FORMAT_PCM_32_BIT, AUDIO_CHANNEL_OUT_STEREO, frameCount,
+                                                   AUDIO_OUTPUT_FLAG_DIRECT, wpNull, 0, &spNull, false, 0, TRANSFER_SYNC, nullptr, attribution,
+                                                   nullptr, false, 1.0f, 0);
+    }
+    free(attribution);
+    if (status != 0) {
+        LOGW("set(%u Hz, 32-bit, DIRECT) failed: %d", rate, status);
+        api.decStrong(ref, mem);
+        return nullptr;
+    }
+    auto* t = new Track();
+    t->obj = mem; t->ref = ref; t->rate = rate;
+    // Android refuses rate changes on direct streams: a refusal means this one really is direct.
+    int r = api.setSampleRate(mem, rate - 1);
+    if (r == 0) api.setSampleRate(mem, rate);
+    t->direct = (r == INVALID_OPERATION);
+    LOGI("%u Hz 32-bit: %s", rate, t->direct ? "DIRECT output" : "mixed by Android");
+    return t;
+}
+
+void closeTrack(Track* t) {
+    if (!t) return;
+    api.stop(t->obj);
+    api.decStrong(t->ref, t->obj);   // the last strong reference: AudioTrack deletes itself (and frees the memory)
+    delete t;
+}
+
+} // namespace
+
+extern "C" {
+
+JNIEXPORT jint JNICALL Java_com_hassasin_music_DirectHdNative_variant(JNIEnv*, jclass) {
+    return resolve() ? api.variant : 0;
+}
+
+JNIEXPORT jlong JNICALL Java_com_hassasin_music_DirectHdNative_open(JNIEnv*, jclass, jint rate, jint frameCount) {
+    return reinterpret_cast<jlong>(openTrack(static_cast<uint32_t>(rate), static_cast<size_t>(frameCount)));
+}
+
+JNIEXPORT jboolean JNICALL Java_com_hassasin_music_DirectHdNative_isDirect(JNIEnv*, jclass, jlong h) {
+    auto* t = reinterpret_cast<Track*>(h);
+    return t && t->direct;
+}
+
+JNIEXPORT jint JNICALL Java_com_hassasin_music_DirectHdNative_start(JNIEnv*, jclass, jlong h) {
+    auto* t = reinterpret_cast<Track*>(h);
+    return t ? api.start(t->obj) : -1;
+}
+
+JNIEXPORT void JNICALL Java_com_hassasin_music_DirectHdNative_pause(JNIEnv*, jclass, jlong h) {
+    if (auto* t = reinterpret_cast<Track*>(h)) api.pause(t->obj);
+}
+
+JNIEXPORT void JNICALL Java_com_hassasin_music_DirectHdNative_flush(JNIEnv*, jclass, jlong h) {
+    if (auto* t = reinterpret_cast<Track*>(h)) api.flush(t->obj);
+}
+
+JNIEXPORT jint JNICALL Java_com_hassasin_music_DirectHdNative_write(JNIEnv* env, jclass, jlong h, jbyteArray data, jint offset, jint length) {
+    auto* t = reinterpret_cast<Track*>(h);
+    if (!t || length <= 0) return 0;
+    jbyte* p = env->GetByteArrayElements(data, nullptr);
+    ssize_t n = api.write(t->obj, p + offset, static_cast<size_t>(length), false);
+    env->ReleaseByteArrayElements(data, p, JNI_ABORT);
+    return n < 0 ? 0 : static_cast<jint>(n);
+}
+
+JNIEXPORT jlong JNICALL Java_com_hassasin_music_DirectHdNative_position(JNIEnv*, jclass, jlong h) {
+    auto* t = reinterpret_cast<Track*>(h);
+    if (!t) return 0;
+    uint32_t pos = 0;
+    api.getPosition(t->obj, &pos);
+    return static_cast<jlong>(pos);
+}
+
+JNIEXPORT void JNICALL Java_com_hassasin_music_DirectHdNative_setVolume(JNIEnv*, jclass, jlong h, jfloat v) {
+    if (auto* t = reinterpret_cast<Track*>(h)) api.setVolume(t->obj, v, v);
+}
+
+JNIEXPORT void JNICALL Java_com_hassasin_music_DirectHdNative_close(JNIEnv*, jclass, jlong h) {
+    closeTrack(reinterpret_cast<Track*>(h));
+}
+
+}

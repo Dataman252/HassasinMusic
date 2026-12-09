@@ -284,6 +284,7 @@ class MainActivity : ComponentActivity() {
                     }
                     SheetHost(nav)
                     SongSheetHost(nav)
+                    androidx.compose.runtime.LaunchedEffect(Unit) { Thread { DirectHd.init(applicationContext) }.start() }
                     WhatsNew(nav)
                     AddToPlaylistDialog()
                     SetupNudge(nav)

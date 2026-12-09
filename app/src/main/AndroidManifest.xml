@@ -70,6 +70,11 @@
             android:name=".ArtProvider"
             android:authorities="com.hassasin.music.art"
             android:exported="true" />
+        <!-- Direct HD: tested once per phone build in its own process, so a failure there cannot touch the player. -->
+        <service
+            android:name=".DirectHdProbeService"
+            android:exported="false"
+            android:process=":hdprobe" />
         <service
             android:name=".PlaybackService"
             android:exported="true"

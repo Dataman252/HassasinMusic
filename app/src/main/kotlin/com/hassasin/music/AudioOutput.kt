@@ -22,7 +22,7 @@ object Outputs {
         ),
         OutputMode(
             "hidirect", "Hi-Res Direct",
-            "The song's own rate in 32-bit to Android's direct output: no mixer, no resampling, no phone processing, where the phone allows it (many Qualcomm phones, speaker and 3.5 mm jack). The same path Poweramp's Hi-Res output and UAPP's direct driver use.",
+            "The song's own rate in 32-bit to Android's direct output: no mixer, no resampling, no phone processing (speaker and 3.5 mm jack). Uses the app's Direct HD driver where it passed its test on this phone: the same path as Poweramp's Hi-Res output and UAPP's direct driver.",
             effects = true, tags = listOf("Native rate", "No mixer", "App effects", "Battery: low"),
         ),
         OutputMode(

@@ -719,6 +719,7 @@ fun QualityLabScreen(nav: Nav) {
                                 ResultRow("Device rates", if (p.rates.isEmpty()) "Any (Android converts)" else p.rates.joinToString(" · ") { khz(it) } + " kHz")
                                 if (p.bits.isNotEmpty()) ResultRow("Bit depth", p.bits.joinToString(" / ") + "-bit")
                                 if (p.kind != "bt") ResultRow("Hi-Res Direct", if (p.hiresDirect.isEmpty()) "Android mixes every rate on this output" else "Direct (tested) at ${p.hiresDirect.joinToString(" · ") { khz(it) }} kHz, 32-bit" + (if (p.hiresDirect.min() > 48_000) "; lower rates are upsampled to reach it" else ""), if (p.hiresDirect.isEmpty()) 2 else 0)
+                                if (p.kind != "bt") ResultRow("Direct HD driver", DirectHd.status, if (DirectHd.ready) 0 else 2)
                                 if (p.kind != "bt") ResultRow("Exclusive (MMAP)", if (p.direct) "Possible (at the hardware's fixed rate)" else "Not on this phone", if (p.direct) 1 else 2)
                                 ResultRow("Direct path", if (p.unmixed.isEmpty()) "Android reports none: everything goes through its mixer" else "Android reports one for " + p.unmixed.joinToString(", "))
                                 if (p.offload.isNotEmpty()) ResultRow("Battery saver", p.offload.joinToString(", ") + " decoded by the audio chip")
