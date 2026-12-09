@@ -55,7 +55,7 @@ object Outputs {
     fun of(key: String): OutputMode = ALL.firstOrNull { it.key == key } ?: ALL.first()
 
     /** The options this phone can use: Direct (phone) only where the phone allows it. */
-    fun shown(): List<OutputMode> = ALL.also { AndroidDirectSession.knownVersion }.filter { (it.key != "direct" || PhoneDirectSession.available == true) && (it.key != "hidirect" || AndroidDirectSession.supported && (AndroidDirectSession.knownDirectRates()?.isNotEmpty() ?: DirectHd.ready) || AppState.settings.value.output == "hidirect") }
+    fun shown(): List<OutputMode> = ALL.also { AndroidDirectSession.knownVersion }.filter { (it.key != "direct" || PhoneDirectSession.available == true) && (it.key != "hidirect" || AppState.settings.value.output == "hidirect" || (AndroidDirectSession.supported && OutputNow.kind != "usb" && OutputNow.kind != "bt" && (AndroidDirectSession.knownDirectRates()?.isNotEmpty() ?: DirectHd.ready))) }
 
     /** Codecs the phone's audio chip can decode itself (offload), checked with Android. */
     fun offloadCodecs(context: Context): List<String> {
@@ -95,6 +95,7 @@ object Outputs {
             "usb" -> when {
                 st.usb -> "Now: playing on ${st.dacName.ifBlank { "your DAC" }}."
                 st.dacPresent && !st.dacAllowed -> "DAC plugged in: allow access when Android asks."
+                st.dacPresent -> "Plugged in: ${st.dacName.ifBlank { "your DAC" }}. Choose this to play through the app's own driver, bit-perfect."
                 else -> "No DAC plugged in: plays as Phone until you plug one in."
             }
             else -> ""

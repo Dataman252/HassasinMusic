@@ -130,6 +130,7 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.14.2" to listOf("The USB DAC choice names the DAC that is plugged in; Hi-Res Direct is hidden while a DAC or Bluetooth is in use"),
         "0.14.1" to listOf(
             "Share the app now sends a link that always downloads the newest version",
             "USB DAC: the phone's volume keys now set the DAC's volume from anywhere (other apps, home and lock screen), not only inside the app",
