@@ -270,6 +270,33 @@ object Playback {
     fun isReady() = ::player.isInitialized
     fun main(block: () -> Unit) { main.post(block) }
 
+    @Volatile private var playingBeforeHandBack = false
+
+    /**
+     * The app is about to hand the DAC back to Android with a USB reset, which looks like an unplug: the player
+     * must not pause for it ("audio becoming noisy"). Called from the audio thread, just before the reset.
+     */
+    fun dacHandBackStarting() {
+        val latch = java.util.concurrent.CountDownLatch(1)
+        main.post {
+            playingBeforeHandBack = player.playWhenReady
+            player.setHandleAudioBecomingNoisy(false)
+            latch.countDown()
+        }
+        latch.await(500, java.util.concurrent.TimeUnit.MILLISECONDS)
+    }
+
+    /**
+     * Android has the DAC again: keep playing if the song was playing (whatever was done with Android's "which app
+     * should use this USB device" question), and pause for real unplugs again a little later.
+     */
+    fun dacHandBackDone() {
+        val resume = Runnable { if (playingBeforeHandBack && !player.playWhenReady) { Log.i(TAG, "playing on after the DAC hand-back"); player.play() } }
+        main.post(resume)
+        main.postDelayed(resume, 2500)
+        main.postDelayed({ playingBeforeHandBack = false; player.setHandleAudioBecomingNoisy(true) }, 5000)
+    }
+
     private var stallPos = -1L
     private var stallSince = 0L
     private var stallFixes = 0

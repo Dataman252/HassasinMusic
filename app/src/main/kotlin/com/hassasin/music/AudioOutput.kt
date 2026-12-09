@@ -177,12 +177,15 @@ object AudioPathInfo {
  */
 @UnstableApi
 object DualSink {
+    private val FLOAT_MODES = setOf("hires", "usb_android", "usb", "hidirect", "direct")
     fun create(intSink: AudioSink, floatSink: AudioSink): AudioSink {
         var active: AudioSink = intSink
         fun wanted(): AudioSink {
             val mode = AppState.settings.value.output
             val effects = Eq.anyEffect(SoundState.settings, false)
-            return if ((mode == "hires" || mode == "usb_android") && !effects) floatSink else intSink
+            // Hi-Res and USB via Android always; the USB DAC and the direct outputs when they fall back to Android
+            // (no DAC plugged in, a rate they cannot take): 24-bit songs then stay 24-bit.
+            return if (mode in FLOAT_MODES && !effects) floatSink else intSink
         }
         val handler = java.lang.reflect.InvocationHandler { proxy, method, args ->
             val a = args ?: emptyArray()

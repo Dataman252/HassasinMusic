@@ -252,7 +252,7 @@ class UsbAudioSink(
         val handedBack = session?.kind == "usb"
         session?.close()
         session = null
-        if (handedBack) waitForAndroidDac()
+        if (handedBack) { waitForAndroidDac(); Playback.dacHandBackDone() }
     }
 
     /**

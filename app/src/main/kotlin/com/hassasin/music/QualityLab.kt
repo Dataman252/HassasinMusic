@@ -386,7 +386,11 @@ object DeviceLab {
             }
             "bt" -> add("Bluetooth re-encodes all sound; how much survives depends on the codec")
             else -> {
-                if (!p.direct && p.hiresDirect.isEmpty()) add("Android mixes everything at ${khz(p.mixerRate.coerceAtLeast(1))} kHz: no bit-perfect sound through the ${if (p.kind == "wired") "jack" else "speaker"}")
+                val where = if (p.kind == "wired") "jack" else "speaker"
+                val mix = khz(p.mixerRate.coerceAtLeast(1))
+                if (p.hiresDirect.isEmpty() && p.unmixed.isEmpty() && android.os.Build.VERSION.SDK_INT >= 33)
+                    add("This $where runs at $mix kHz for every app: the phone has no hi-res direct output for it (set by the phone maker). A player that shows a higher rate here shows the rate it asks for; Android still converts it to $mix kHz. Recommended: the app converts songs to $mix kHz itself, with its own filter, in 32-bit")
+                else if (!p.direct && p.hiresDirect.isEmpty()) add("Android mixes everything at ${khz(p.mixerRate.coerceAtLeast(1))} kHz: no bit-perfect sound through the ${if (p.kind == "wired") "jack" else "speaker"}")
                 else if (p.hiresDirect.isNotEmpty() && p.hiresDirect.min() > 48_000) add("Android sends only ${khz(p.hiresDirect.min())} kHz and up direct: 44.1 and 48 kHz songs are upsampled by the app (×2 or ×4) to reach the direct path, or mixed if you turn that off")
             }
         }
@@ -395,7 +399,12 @@ object DeviceLab {
     // ------------------------------------------------------------ Tuning
 
     /** The recommended settings for a device (its own, if chosen by hand). */
-    fun tuningFor(p: DeviceProfile): Tuning = p.tuning ?: when (p.kind) {
+    private val USB_OUTPUTS = setOf("usb", "usb_android")
+
+    /** The settings chosen by hand for [p], if they can apply to it (a USB output saved for the jack cannot). */
+    fun ownTuning(p: DeviceProfile): Tuning? = p.tuning?.takeUnless { p.kind != "usb" && it.output in USB_OUTPUTS }
+
+    fun tuningFor(p: DeviceProfile): Tuning = ownTuning(p) ?: when (p.kind) {
         "usb" -> Tuning("usb", dvc = false, resampler = AppState.settings.value.appResampler, dsdMode = "dop", usbResample = "auto")
         "wired" -> when {
             p.hiresDirect.isNotEmpty() -> Tuning("hidirect", dvc = false, resampler = false)
@@ -449,6 +458,8 @@ object DeviceLab {
                 val key = lastApplied ?: return@collect
                 if (SystemClock.elapsedRealtime() - appliedAt < 4000 || testing.value.isNotEmpty()) return@collect
                 val p = profiles.value[key] ?: return@collect
+                // Choosing the USB DAC while the earphones are in the jack is not a setting for the jack.
+                if (p.kind != "usb" && t.output in USB_OUTPUTS) return@collect
                 val recommended = tuningFor(p.copy(tuning = null))
                 put(p.copy(tuning = if (t == recommended) null else t))
             }
@@ -753,10 +764,10 @@ fun QualityLabScreen(nav: Nav) {
                         if (t.output != "usb") ResultRow("App resampler", if (t.resampler) "On" else "Off")
                         if (t.output == "usb") ResultRow("Rates it lacks", when (t.usbResample) { "max" -> "Everything upsampled to ${khz(p.rates.maxOrNull() ?: 0)} kHz"; "off" -> "Left to Android"; else -> "Converted by the app to its nearest rate" })
                         ResultRow("DSD", if (t.dsdMode == "dop" && p.dopDsd.isNotEmpty()) "Native (DoP)" else "Converted to PCM")
-                        Text(if (p.tuning != null) "Your own settings for this device (changed by hand)." else "Recommended for what the test found.", style = body(11.sp, color = C.TextLow), modifier = Modifier.padding(top = 4.dp))
+                        Text(if (DeviceLab.ownTuning(p) != null) "Your own settings for this device (changed by hand)." else "Recommended for what the test found.", style = body(11.sp, color = C.TextLow), modifier = Modifier.padding(top = 4.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
                             if (!applied) Chip("Apply now", true) { DeviceLab.apply(ctx, p) }
-                            if (p.tuning != null) Chip("Back to recommended", false) { DeviceLab.forget(p.key); scope.launch { DeviceLab.testAndApply(ctx) } }
+                            if (DeviceLab.ownTuning(p) != null) Chip("Back to recommended", false) { DeviceLab.forget(p.key); scope.launch { DeviceLab.testAndApply(ctx) } }
                         }
                     }
                 }

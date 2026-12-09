@@ -140,10 +140,13 @@ struct Api {
     RefFn incStrong = nullptr, decStrong = nullptr;
 } api;
 
+/** Why the driver cannot run here (for the Test my setup page). */
+const char* gWhy = "not checked";
+
 bool resolve() {
     if (api.ready) return true;
-    if (!findLib("libaudioclient.so", api.ac)) { LOGW("libaudioclient not found in the process"); return false; }
-    if (!findLib("libutils.so", api.ut)) { LOGW("libutils not found in the process"); return false; }
+    if (!findLib("libaudioclient.so", api.ac)) { gWhy = "libaudioclient not found"; LOGW("libaudioclient not found in the process"); return false; }
+    if (!findLib("libutils.so", api.ut)) { gWhy = "libutils not found"; LOGW("libutils not found in the process"); return false; }
     api.ctor = reinterpret_cast<CtorFn>(sym(api.ac, "_ZN7android10AudioTrackC1ERKNS_7content22AttributionSourceStateE"));
     if ((api.set = sym(api.ac, SET_17))) api.variant = 17;
     else if ((api.set = sym(api.ac, SET_13))) api.variant = 13;
@@ -159,7 +162,15 @@ bool resolve() {
     api.decStrong = reinterpret_cast<RefFn>(sym(api.ut, "_ZNK7android7RefBase9decStrongEPKv"));
     api.ready = api.ctor && api.set && api.start && api.stop && api.pause && api.flush && api.write && api.getPosition &&
                 api.setVolume && api.setSampleRate && api.incStrong && api.decStrong;
-    LOGI("private AudioTrack: %s (set variant %d)", api.ready ? "usable" : "not usable on this Android", api.variant);
+    if (!api.ready) {
+        gWhy = sizeof(size_t) != 8 ? "the app runs 32-bit here"
+             : !api.set ? "its AudioTrack::set() has an unknown shape"
+             : !api.ctor ? "its AudioTrack constructor has an unknown shape"
+             : (!api.incStrong || !api.decStrong) ? "RefBase not found"
+             : "an AudioTrack call is missing";
+    }
+    LOGI("private AudioTrack: %s (set variant %d)%s%s", api.ready ? "usable" : "not usable on this Android", api.variant,
+         api.ready ? "" : ": ", api.ready ? "" : gWhy);
     return api.ready;
 }
 
@@ -248,6 +259,10 @@ extern "C" {
 
 JNIEXPORT jint JNICALL Java_com_hassasin_music_DirectHdNative_variant(JNIEnv*, jclass) {
     return resolve() ? api.variant : 0;
+}
+
+JNIEXPORT jstring JNICALL Java_com_hassasin_music_DirectHdNative_whyNot(JNIEnv* env, jclass) {
+    return env->NewStringUTF(resolve() ? "" : gWhy);
 }
 
 JNIEXPORT jlong JNICALL Java_com_hassasin_music_DirectHdNative_open(JNIEnv*, jclass, jint rate, jint frameCount) {

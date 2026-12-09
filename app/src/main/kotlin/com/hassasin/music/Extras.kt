@@ -130,6 +130,13 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.14.7" to listOf(
+            "Flow is now the default look (Settings > Look to change it)",
+            "Switching to USB DAC via Android keeps playing, whatever you do with Android's 'which app should use this DAC' question",
+            "USB DAC chosen with no DAC plugged in: 24-bit songs stay 24-bit on the phone (was 16-bit)",
+            "Choosing USB DAC while earphones are in the 3.5 mm jack no longer becomes the jack's own setting",
+            "Test my setup says when a jack is fixed at 48 kHz for every app, and why the Direct HD driver cannot run on a phone",
+        ),
         "0.14.6" to listOf(
             "USB DAC via Android, Phone output and calls now really play through the DAC after USB DAC was used (the DAC is handed back like a re-plug; before, Android's sound went nowhere until you re-plugged it)",
             "Afterwards Android asks again before USB DAC can be used; tick 'Always' for Hassasin Music to make it automatic",

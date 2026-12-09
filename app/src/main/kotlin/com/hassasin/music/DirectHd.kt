@@ -15,6 +15,8 @@ object DirectHdNative {
     val loaded: Boolean = runCatching { System.loadLibrary("usbaudio"); true }.getOrDefault(false)
     /** 17 or 13: the AudioTrack interface found on this phone; 0: not usable. Reads memory only, calls nothing. */
     @JvmStatic external fun variant(): Int
+    /** Why the driver cannot run on this phone ("" when it can). */
+    @JvmStatic external fun whyNot(): String
     @JvmStatic external fun open(rate: Int, frameCount: Int): Long
     @JvmStatic external fun isDirect(handle: Long): Boolean
     @JvmStatic external fun start(handle: Long): Int
@@ -55,14 +57,14 @@ object DirectHd {
         if (retest) prefs.edit().remove(key()).commit()
         when (prefs.getString(key(), null)) {
             "ok" -> { ready = true; status = "Works on this phone"; return }
-            "unsupported" -> { status = "Not on this Android version"; return }
             "failed" -> { status = "Turned off: the test failed on this phone"; return }
             // The last test never finished (its process died): treat as failed.
             "started" -> { prefs.edit().putString(key(), "failed").apply(); status = "Turned off: the test failed on this phone"; return }
         }
         if (!AndroidDirectSession.supported || !DirectHdNative.loaded || DirectHdNative.variant() == 0) {
             prefs.edit().putString(key(), "unsupported").apply()
-            status = "Not on this Android version"
+            status = notHere()
+            Log.i(TAG, "not usable: $status")
             return
         }
         status = "Testing…"
@@ -84,8 +86,14 @@ object DirectHd {
             AndroidDirectSession.knownDirectRates()   // which rates go direct here, tested now while nothing plays
         } else {
             prefs.edit().putString(key(), if (result.startsWith("unsupported")) "unsupported" else "failed").apply()
-            status = if (result.startsWith("unsupported")) "Not on this Android version" else "Turned off: the test failed on this phone"
+            status = if (result.startsWith("unsupported")) notHere() else "Turned off: the test failed on this phone"
         }
+    }
+
+    private fun notHere(): String = when {
+        !AndroidDirectSession.supported -> "Not on this Android version (needs Android 12 or newer)"
+        !DirectHdNative.loaded -> "Not available: the app's audio library did not load"
+        else -> "Not on this Android version (" + runCatching { DirectHdNative.whyNot() }.getOrDefault("").ifBlank { "unknown" } + ")"
     }
 }
 

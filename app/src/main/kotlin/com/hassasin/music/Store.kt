@@ -26,8 +26,10 @@ data class AppSettings(
     val autoLyrics: Boolean = true,
     /** Show Hindi lyrics in Roman letters (Hinglish). */
     val lyricsHinglish: Boolean = false,
-    /** "glow" (cover-coloured light) or "soft" (matte neumorphic, indigo accent). */
-    val theme: String = "glow",
+    /** "flow" (the cover fills the screen, default), "glow" (cover-coloured light) or "soft" (matte, indigo accent). */
+    val theme: String = "flow",
+    /** Flow became the default look (0.14.7): set once for people updating from before. */
+    val flowDefault: Boolean = true,
     /** Seek bar style behind the play controls: wave, mirror, line, capsule, ring, dots, squiggle. */
     val seekStyle: String = "wave",
     /** Visualizer on the player: off, wave, bars, mirror. */

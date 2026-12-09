@@ -407,6 +407,7 @@ class UsbDacSession private constructor(
         val fd = conn.fileDescriptor
         for (intf in claimed) conn.releaseInterface(intf)
         claimed.clear()
+        if (handBack) Playback.dacHandBackStarting()
         val reset = if (handBack) UsbAudioNative.resetDevice(fd) else -1
         if (handBack) Log.i(TAG, "DAC handed back to Android by a USB reset: ${if (reset == 0) "done" else "failed ($reset), re-attaching instead"}")
         if (reset != 0) {
