@@ -53,13 +53,16 @@ import kotlinx.coroutines.launch
 /** The developer's UPI payment link (the same one inside the QR code). Empty hides the pop-up. */
 const val DONATE_URL = "upi://pay?pa=7016587945-2@axl&pn=HASSANKHAN%20PATHAN&cu=INR&tn=Coffee%20for%20Hassasin%20Music"
 
-/** Where anyone can download the newest version. */
-const val DOWNLOAD_URL = "https://github.com/Dataman252/HassasinMusic/releases/latest"
+/** Always the newest APK. A file, not a page, so chat apps cannot show an old cached preview for it. */
+const val DOWNLOAD_URL = "https://github.com/Dataman252/HassasinMusic/releases/latest/download/HassasinMusic.apk"
+
+/** This version's release notes: a new address for each version, so its preview is always right. */
+val RELEASE_URL: String get() = "https://github.com/Dataman252/HassasinMusic/releases/tag/v${BuildConfig.VERSION_NAME}"
 
 /** Opens Android's share sheet with the download link, so friends can get the app. */
 object ShareApp {
     fun share(context: Context) {
-        val text = "Hassasin Music: a free hi-res music player for Android, with bit-perfect USB DAC output, synced lyrics and a full EQ.\n\nDownload: $DOWNLOAD_URL"
+        val text = "Hassasin Music: a free hi-res music player for Android, with bit-perfect USB DAC output, synced lyrics and a full EQ.\n\nDownload (always the newest version): $DOWNLOAD_URL\nWhat's new: $RELEASE_URL"
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_SUBJECT, "Hassasin Music")

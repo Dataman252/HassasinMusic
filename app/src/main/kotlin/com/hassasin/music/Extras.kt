@@ -130,6 +130,10 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.14.1" to listOf(
+            "Share the app now sends a link that always downloads the newest version",
+            "USB DAC: the phone's volume keys now set the DAC's volume from anywhere (other apps, home and lock screen), not only inside the app",
+        ),
         "0.14" to listOf(
             "Direct HD driver: Hi-Res Direct now asks Android for its direct output the way Poweramp's Hi-Res output does, so 32-bit at the song's rate skips the mixer on phones like vivo",
             "It is tested once per phone in a separate process (silently) before the player uses it; Test my setup shows the result",

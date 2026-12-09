@@ -189,7 +189,7 @@ object Playback {
         player.shuffleModeEnabled = s.shuffle
         player.repeatMode = when (s.repeat) { 1 -> Player.REPEAT_MODE_ALL; 2 -> Player.REPEAT_MODE_ONE; else -> Player.REPEAT_MODE_OFF }
         // Four times a second with the screen on; once a second with it off (battery).
-        scope.launch { while (true) { tick(); SleepTimer.tick(); PlayCounter.tick(current(), player.isPlaying); stallCheck(); delay(if (Power.screenOn) 250 else 1000) } }
+        scope.launch { while (true) { tick(); SleepTimer.tick(); PlayCounter.tick(current(), player.isPlaying); stallCheck(); if (DacVolume.on() != dacVolumeShown) { dacVolumeShown = DacVolume.on(); onDvcChanged() }; delay(if (Power.screenOn) 250 else 1000) } }
         scope.launch { while (true) { delay(1000); if (player.isPlaying) Reports.onPlaybackSecond(appContext) } }
         // Speed/pitch and ReplayGain follow their settings.
         scope.launch {
@@ -322,7 +322,11 @@ object Playback {
         val v = db.coerceIn(-74.0, s.dacMaxDb).let { Math.round(it * 2) / 2.0 }
         AppState.update { it.copy(dacVolumeDb = v) }
         UsbLive.session?.setVolumeDb(v)
+        onDvcChanged() // the session's volume (keys, slider, lock screen) follows
     }
+
+    /** Whether the session last told Android the DAC's volume is the player's (to tell it again when that changes). */
+    private var dacVolumeShown = false
 
     /**
      * Sets the audio up again at the same spot: after the DAC is plugged in or out, the output

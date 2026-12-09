@@ -73,26 +73,31 @@ class NotifPlayer(player: Player) : ForwardingPlayer(player) {
 
     // DVC: the session reports a volume the app controls, so the phone's volume keys and slider move
     // the app volume (also with the screen off) while Android's own media volume stays at maximum.
-    override fun getDeviceInfo(): androidx.media3.common.DeviceInfo =
-        if (Dvc.on()) androidx.media3.common.DeviceInfo.Builder(androidx.media3.common.DeviceInfo.PLAYBACK_TYPE_REMOTE).setMinVolume(0).setMaxVolume(Dvc.STEPS).build()
-        else super.getDeviceInfo()
-    override fun getDeviceVolume(): Int = if (Dvc.on()) Dvc.step() else super.getDeviceVolume()
-    override fun isDeviceMuted(): Boolean = if (Dvc.on()) Dvc.step() == 0 else super.isDeviceMuted()
-    override fun setDeviceVolume(volume: Int, flags: Int) { if (Dvc.on()) Dvc.setStep(volume) else super.setDeviceVolume(volume, flags) }
-    @Deprecated("Deprecated in Java") override fun setDeviceVolume(volume: Int) { if (Dvc.on()) Dvc.setStep(volume) else @Suppress("DEPRECATION") super.setDeviceVolume(volume) }
-    override fun increaseDeviceVolume(flags: Int) { if (Dvc.on()) Dvc.setStep(Dvc.step() + 1) else super.increaseDeviceVolume(flags) }
-    override fun decreaseDeviceVolume(flags: Int) { if (Dvc.on()) Dvc.setStep(Dvc.step() - 1) else super.decreaseDeviceVolume(flags) }
-    @Deprecated("Deprecated in Java") override fun increaseDeviceVolume() { if (Dvc.on()) Dvc.setStep(Dvc.step() + 1) else @Suppress("DEPRECATION") super.increaseDeviceVolume() }
-    @Deprecated("Deprecated in Java") override fun decreaseDeviceVolume() { if (Dvc.on()) Dvc.setStep(Dvc.step() - 1) else @Suppress("DEPRECATION") super.decreaseDeviceVolume() }
-    override fun setDeviceMuted(muted: Boolean, flags: Int) { if (Dvc.on()) Dvc.setStep(if (muted) 0 else 20) else super.setDeviceMuted(muted, flags) }
+    override fun getDeviceInfo(): androidx.media3.common.DeviceInfo = when {
+        DacVolume.on() -> androidx.media3.common.DeviceInfo.Builder(androidx.media3.common.DeviceInfo.PLAYBACK_TYPE_REMOTE).setMinVolume(0).setMaxVolume(DacVolume.steps()).build()
+        Dvc.on() -> androidx.media3.common.DeviceInfo.Builder(androidx.media3.common.DeviceInfo.PLAYBACK_TYPE_REMOTE).setMinVolume(0).setMaxVolume(Dvc.STEPS).build()
+        else -> super.getDeviceInfo()
+    }
+    override fun getDeviceVolume(): Int = when { DacVolume.on() -> DacVolume.step(); Dvc.on() -> Dvc.step(); else -> super.getDeviceVolume() }
+    override fun isDeviceMuted(): Boolean = when { DacVolume.on() -> DacVolume.step() == 0; Dvc.on() -> Dvc.step() == 0; else -> super.isDeviceMuted() }
+    private fun setVol(v: Int): Boolean = when { DacVolume.on() -> { DacVolume.setStep(v); true }; Dvc.on() -> { Dvc.setStep(v); true }; else -> false }
+    private fun stepNow(): Int = if (DacVolume.on()) DacVolume.step() else Dvc.step()
+    override fun setDeviceVolume(volume: Int, flags: Int) { if (!setVol(volume)) super.setDeviceVolume(volume, flags) }
+    @Deprecated("Deprecated in Java") override fun setDeviceVolume(volume: Int) { if (!setVol(volume)) @Suppress("DEPRECATION") super.setDeviceVolume(volume) }
+    override fun increaseDeviceVolume(flags: Int) { if (!setVol(stepNow() + 1)) super.increaseDeviceVolume(flags) }
+    override fun decreaseDeviceVolume(flags: Int) { if (!setVol(stepNow() - 1)) super.decreaseDeviceVolume(flags) }
+    @Deprecated("Deprecated in Java") override fun increaseDeviceVolume() { if (!setVol(stepNow() + 1)) @Suppress("DEPRECATION") super.increaseDeviceVolume() }
+    @Deprecated("Deprecated in Java") override fun decreaseDeviceVolume() { if (!setVol(stepNow() - 1)) @Suppress("DEPRECATION") super.decreaseDeviceVolume() }
+    override fun setDeviceMuted(muted: Boolean, flags: Int) { if (!setVol(if (muted) 0 else if (DacVolume.on()) DacVolume.steps() / 2 else 20)) super.setDeviceMuted(muted, flags) }
 
     private val volumeCommands = listOf(
         Player.COMMAND_GET_DEVICE_VOLUME, Player.COMMAND_SET_DEVICE_VOLUME, Player.COMMAND_SET_DEVICE_VOLUME_WITH_FLAGS,
         Player.COMMAND_ADJUST_DEVICE_VOLUME, Player.COMMAND_ADJUST_DEVICE_VOLUME_WITH_FLAGS,
     )
+    private fun ownVolume() = Dvc.on() || DacVolume.on()
     override fun getAvailableCommands(): Player.Commands =
-        if (Dvc.on()) super.getAvailableCommands().buildUpon().addAll(*volumeCommands.toIntArray()).build() else super.getAvailableCommands()
-    override fun isCommandAvailable(command: Int): Boolean = (Dvc.on() && command in volumeCommands) || super.isCommandAvailable(command)
+        if (ownVolume()) super.getAvailableCommands().buildUpon().addAll(*volumeCommands.toIntArray()).build() else super.getAvailableCommands()
+    override fun isCommandAvailable(command: Int): Boolean = (ownVolume() && command in volumeCommands) || super.isCommandAvailable(command)
 
     /** DVC switched or moved: the session re-reads the volume and volume type. */
     fun dvcChanged() {
