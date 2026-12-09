@@ -161,6 +161,9 @@ class UsbAudioSink(
 
         // A session of the other kind (USB DAC vs phone) is closed first.
         if (session != null && session?.kind != wantKind) useFallback()
+        // Coming from Android's own output: silence and clear its stream before the app's driver takes the DAC
+        // (Android would otherwise move what it still has to the speaker for a moment).
+        if (!usb && wantKind == "usb") runCatching { super.pause(); super.flush() }
         if (session == null) {
             val until = SystemClock.elapsedRealtime() + 2500
             while (UsbLive.session != null && SystemClock.elapsedRealtime() < until) SystemClock.sleep(50)
@@ -246,8 +249,33 @@ class UsbAudioSink(
         UsbLive.path = ""
         usb = false
         pipeline = null
+        val handedBack = session?.kind == "usb"
         session?.close()
         session = null
+        if (handedBack) waitForAndroidDac()
+    }
+
+    /**
+     * The app's driver just handed the DAC back to Android, which needs a moment to list it as a sound device
+     * again. Android's stream is started only once it has, so the song does not stall or start on the speaker.
+     */
+    private fun waitForAndroidDac() {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+        val until = SystemClock.elapsedRealtime() + 4000
+        val t0 = SystemClock.elapsedRealtime()
+        while (SystemClock.elapsedRealtime() < until) {
+            if (UsbDacProbe.findDac(usbManager) == null) return // unplugged: nothing to wait for
+            val back = am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS).any {
+                it.type == android.media.AudioDeviceInfo.TYPE_USB_HEADSET || it.type == android.media.AudioDeviceInfo.TYPE_USB_DEVICE
+            }
+            if (back) {
+                SystemClock.sleep(250) // let Android finish setting the route up
+                Log.i(TAG, "Android has the DAC back after ${SystemClock.elapsedRealtime() - t0} ms")
+                return
+            }
+            SystemClock.sleep(50)
+        }
+        Log.w(TAG, "Android did not list the DAC again within 4 s")
     }
 
     // ---- writing ----
