@@ -507,7 +507,7 @@ fun SettingsPageScreen(nav: Nav, key: String) {
                             Text("Plays songs (or whole albums) at the same loudness, from the ReplayGain values in their tags. Only turns down, never past a song's peak.", style = body(12.sp, color = C.TextMid))
                         }
                     }
-                    item { SettingRow("Resume with headphones", "Start again when headphones or Bluetooth reconnect within 30 minutes of being unplugged") { Toggle(s.autoResume, "Resume with headphones") { v -> AppState.update { it.copy(autoResume = v) } } } }
+                    item { SettingRow("Resume with headphones", "Start again when headphones or Bluetooth reconnect within 30 minutes of being unplugged", onClick = { val v = !(s.autoResume); AppState.update { it.copy(autoResume = v) } }) { Toggle(s.autoResume, "Resume with headphones") { v -> AppState.update { it.copy(autoResume = v) } } } }
                     item {
                         SettingRow("Shortest song", "Leave out files under ${s.minDurationSec} s (voice notes, ringtones)") {
                             RoundButton(I.Minus, "Shorter", { AppState.update { it.copy(minDurationSec = (it.minDurationSec - 15).coerceAtLeast(0)) } }, 40.dp)
@@ -519,27 +519,27 @@ fun SettingsPageScreen(nav: Nav, key: String) {
                 }
                 "audio" -> audiophileItems(nav, s, ctx)
                 "lyrics" -> {
-                    item { SettingRow("Find lyrics online", "From LRCLIB, when the file has none") { Toggle(s.autoLyrics, "Find lyrics online") { on -> AppState.update { it.copy(autoLyrics = on) } } } }
-                    item { SettingRow("Hinglish", "Show lyrics in Indian scripts and Urdu in Roman letters") { Toggle(s.lyricsHinglish, "Hinglish") { on -> AppState.update { it.copy(lyricsHinglish = on) } } } }
-                    item { SettingRow("Find album art online", "Missing pictures from MusicBrainz, sure matches only") { Toggle(s.autoArt, "Find album art online") { on -> AppState.update { it.copy(autoArt = on) }; if (on) AppState.findMissingArt() } } }
-                    item { SettingRow("Covers from Apple's catalogue", "Best for Indian releases. Apple's terms allow its artwork for promoting its store; fine for personal use") { Toggle(s.artFromApple, "Covers from Apple's catalogue") { on -> AppState.update { it.copy(artFromApple = on) } } } }
-                    item { SettingRow("Album pictures", "See and fix covers that are missing or wrong") { RoundButton(I.Image, "Album pictures", { nav.go(Route.FixArt()) }, 40.dp) } }
-                    item { SettingRow("Online on Wi-Fi only", "No art or lyrics look-ups on mobile data") { Toggle(s.onlineOnWifiOnly, "Online on Wi-Fi only") { on -> AppState.update { it.copy(onlineOnWifiOnly = on) } } } }
+                    item { SettingRow("Find lyrics online", "From LRCLIB, when the file has none", onClick = { val on = !(s.autoLyrics); AppState.update { it.copy(autoLyrics = on) } }) { Toggle(s.autoLyrics, "Find lyrics online") { on -> AppState.update { it.copy(autoLyrics = on) } } } }
+                    item { SettingRow("Hinglish", "Show lyrics in Indian scripts and Urdu in Roman letters", onClick = { val on = !(s.lyricsHinglish); AppState.update { it.copy(lyricsHinglish = on) } }) { Toggle(s.lyricsHinglish, "Hinglish") { on -> AppState.update { it.copy(lyricsHinglish = on) } } } }
+                    item { SettingRow("Find album art online", "Missing pictures from MusicBrainz, sure matches only", onClick = { val on = !(s.autoArt); AppState.update { it.copy(autoArt = on) }; if (on) AppState.findMissingArt() }) { Toggle(s.autoArt, "Find album art online") { on -> AppState.update { it.copy(autoArt = on) }; if (on) AppState.findMissingArt() } } }
+                    item { SettingRow("Covers from Apple's catalogue", "Best for Indian releases. Apple's terms allow its artwork for promoting its store; fine for personal use", onClick = { val on = !(s.artFromApple); AppState.update { it.copy(artFromApple = on) } }) { Toggle(s.artFromApple, "Covers from Apple's catalogue") { on -> AppState.update { it.copy(artFromApple = on) } } } }
+                    item { SettingRow("Album pictures", "See and fix covers that are missing or wrong", onClick = { nav.go(Route.FixArt()) }) { RoundButton(I.Image, "Album pictures", { nav.go(Route.FixArt()) }, 40.dp) } }
+                    item { SettingRow("Online on Wi-Fi only", "No art or lyrics look-ups on mobile data", onClick = { val on = !(s.onlineOnWifiOnly); AppState.update { it.copy(onlineOnWifiOnly = on) } }) { Toggle(s.onlineOnWifiOnly, "Online on Wi-Fi only") { on -> AppState.update { it.copy(onlineOnWifiOnly = on) } } } }
                 }
                 "library" -> {
                     item {
-                        SettingRow("Library tabs", LibTabs.visible(s).joinToString(", ") { it.label }) {
+                        SettingRow("Library tabs", LibTabs.visible(s).joinToString(", ") { it.label }, onClick = { nav.tab(Route.Home); Arrange.open = true }) {
                             RoundButton(I.Pencil, "Arrange library tabs", { nav.tab(Route.Home); Arrange.open = true }, 40.dp)
                         }
                     }
-                    item { SettingRow("Music folders", if (s.musicFolders.isEmpty()) "Playing from every folder" else "Playing from ${s.musicFolders.size} chosen folder${if (s.musicFolders.size == 1) "" else "s"}") { RoundButton(I.Folder, "Music folders", { nav.go(Route.Folders) }, 40.dp) } }
+                    item { SettingRow("Music folders", if (s.musicFolders.isEmpty()) "Playing from every folder" else "Playing from ${s.musicFolders.size} chosen folder${if (s.musicFolders.size == 1) "" else "s"}", onClick = { nav.go(Route.Folders) }) { RoundButton(I.Folder, "Music folders", { nav.go(Route.Folders) }, 40.dp) } }
                     item { SettingRow("Hidden folders", s.hiddenFolders.joinToString(", ")) {} }
                     item {
-                        SettingRow("Read the library again", if (scanning) "Reading…" else "After adding or deleting music") {
+                        SettingRow("Read the library again", if (scanning) "Reading…" else "After adding or deleting music", onClick = { scanning = true; scope.launch { AppState.rescan(ctx); scanning = false } }) {
                             RoundButton(I.Reset, "Read the library again", { scanning = true; scope.launch { AppState.rescan(ctx); scanning = false } }, 40.dp)
                         }
                     }
-                    item { SettingRow("Playlists", "Make, import and export playlists") { RoundButton(I.Playlist, "Playlists", { nav.go(Route.Playlists) }, 40.dp) } }
+                    item { SettingRow("Playlists", "Make, import and export playlists", onClick = { nav.go(Route.Playlists) }) { RoundButton(I.Playlist, "Playlists", { nav.go(Route.Playlists) }, 40.dp) } }
                 }
                 "lock" -> {
                     item { LockScreenRow(s.lockScreen) }
@@ -550,11 +550,11 @@ fun SettingsPageScreen(nav: Nav, key: String) {
                 else -> {
                     item { UpdateRow() }
                     item { HelpImproveRow() }
-                    item { SettingRow("Take the tour", "A 30-second walk around the player") { RoundButton(I.Play, "Take the tour", { nav.tab(Route.Player); Tour.start() }, 40.dp) } }
-                    item { SettingRow("What's new", "Changes in every version") { RoundButton(I.Star, "What's new", { nav.go(Route.Credits) }, 40.dp) } }
-                    item { SettingRow("Share the app", "Send friends the download link") { RoundButton(I.Share, "Share the app", { ShareApp.share(ctx) }, 40.dp) } }
-                    item { SettingRow("Support the developer", "A coffee by UPI keeps new versions coming") { RoundButton(I.Star, "Support the developer", { Donate.showing = true }, 40.dp) } }
-                    item { SettingRow("Credits", "Hassasin Music ${BuildConfig.VERSION_NAME} · who and what made it") { RoundButton(I.Star, "Credits", { nav.go(Route.Credits) }, 40.dp) } }
+                    item { SettingRow("Take the tour", "A 30-second walk around the player", onClick = { nav.tab(Route.Player); Tour.start() }) { RoundButton(I.Play, "Take the tour", { nav.tab(Route.Player); Tour.start() }, 40.dp) } }
+                    item { SettingRow("What's new", "Changes in every version", onClick = { nav.go(Route.Credits) }) { RoundButton(I.Star, "What's new", { nav.go(Route.Credits) }, 40.dp) } }
+                    item { SettingRow("Share the app", "Send friends the download link", onClick = { ShareApp.share(ctx) }) { RoundButton(I.Share, "Share the app", { ShareApp.share(ctx) }, 40.dp) } }
+                    item { SettingRow("Support the developer", "A coffee by UPI keeps new versions coming", onClick = { Donate.showing = true }) { RoundButton(I.Star, "Support the developer", { Donate.showing = true }, 40.dp) } }
+                    item { SettingRow("Credits", "Hassasin Music ${BuildConfig.VERSION_NAME} · who and what made it", onClick = { nav.go(Route.Credits) }) { RoundButton(I.Star, "Credits", { nav.go(Route.Credits) }, 40.dp) } }
                 }
             }
         }

@@ -155,8 +155,8 @@ fun EqScreen(nav: Nav, sheet: Boolean = false, section: String = "all") {
                         Spacer(Modifier.width(8.dp))
                         RoundButton(I.Plus, "Balance right", { AppState.updateSound { it.copy(balance = (it.balance + 0.05).coerceAtMost(1.0).round2(), eqOn = true) } }, 40.dp)
                     }
-                    SettingRow("Limiter", "Stops loud boosts from clipping") { Toggle(s.limiter, "Limiter") { on -> AppState.updateSound { it.copy(limiter = on) } } }
-                    SettingRow("Reset everything", "Flat EQ, tone, width and balance") {
+                    SettingRow("Limiter", "Stops loud boosts from clipping", onClick = { val on = !(s.limiter); AppState.updateSound { it.copy(limiter = on) } }) { Toggle(s.limiter, "Limiter") { on -> AppState.updateSound { it.copy(limiter = on) } } }
+                    SettingRow("Reset everything", "Flat EQ, tone, width and balance", onClick = { AppState.updateSound { SoundSettings(autoEq = it.autoEq, autoEqOn = it.autoEqOn, autoEqOnlyUsb = it.autoEqOnlyUsb, autoEqDevice = it.autoEqDevice) } }) {
                         RoundButton(I.Reset, "Reset sound", { AppState.updateSound { SoundSettings(autoEq = it.autoEq, autoEqOn = it.autoEqOn, autoEqOnlyUsb = it.autoEqOnlyUsb, autoEqDevice = it.autoEqDevice) } }, 40.dp)
                     }
                     Text("Knobs: drag left or right, double-tap to reset. Faders: drag the metal cap, double-tap to reset. With any effect on, USB Direct still skips Android's mixer but processes in 32-bit, so it is no longer bit-perfect.", style = body(12.sp, color = C.TextMid).copy(lineHeight = 18.sp))
@@ -181,8 +181,14 @@ private fun Legend(text: String, color: Color, dashed: Boolean) {
 }
 
 @Composable
-fun SettingRow(title: String, subtitle: String, trailing: @Composable () -> Unit) {
-    Row(Modifier.fillMaxWidth().raised().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+fun SettingRow(title: String, subtitle: String, onClick: (() -> Unit)? = null, trailing: @Composable () -> Unit) {
+    // The whole card answers a tap (opens the page or flips the switch), not just the small control on the right.
+    Row(
+        Modifier.fillMaxWidth().raised()
+            .then(if (onClick != null) Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Column(Modifier.weight(1f)) {
             Text(title, style = body(14.sp, FontWeight.Bold))
             if (subtitle.isNotBlank()) Text(subtitle, style = body(12.sp, color = C.TextMid))
@@ -300,7 +306,7 @@ fun EarphonesScreen(nav: Nav, sheet: Boolean = false) {
                     }
                     if (index?.isEmpty() == true) Text("Couldn't download the list. Check the internet connection.", style = body(13.sp, color = C.Limit))
                     if (status.isNotBlank()) Text(status, style = body(13.sp, color = C.TextMid))
-                    if (profile != null && q.isBlank()) SettingRow("Remove correction", "Go back to no correction") {
+                    if (profile != null && q.isBlank()) SettingRow("Remove correction", "Go back to no correction", onClick = { AppState.updateSound { it.copy(autoEq = null, autoEqOn = false) } }) {
                         RoundButton(I.Close, "Remove correction", { AppState.updateSound { it.copy(autoEq = null, autoEqOn = false) } }, 40.dp)
                     }
                 }

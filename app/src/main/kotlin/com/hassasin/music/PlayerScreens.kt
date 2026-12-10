@@ -118,8 +118,8 @@ fun PlayerScreen(nav: Nav) {
                     val bmp = if (isCurrent) art else rememberArtBitmap(pageAlbum, 700)
                     CoverSwipe.Register(song, bmp)
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        if (Look.soft) SoftDisc(bmp, side, st.playing && isCurrent) { nav.go(Route.FixArt(pageAlbum?.key ?: song.albumKey)) }
-                        else GlowCover(bmp, glow, side) { nav.go(Route.FixArt(pageAlbum?.key ?: song.albumKey)) }
+                        if (Look.soft) SoftDisc(bmp, side, st.playing && isCurrent, song) { nav.go(Route.FixArt(pageAlbum?.key ?: song.albumKey)) }
+                        else GlowCover(bmp, glow, side, song) { nav.go(Route.FixArt(pageAlbum?.key ?: song.albumKey)) }
                     }
                 }
             }
@@ -159,7 +159,7 @@ fun PlayerScreen(nav: Nav) {
 }
 
 @Composable
-internal fun GlowCover(bmp: android.graphics.Bitmap?, glow: () -> Color, side: androidx.compose.ui.unit.Dp, onLongPress: () -> Unit) {
+internal fun GlowCover(bmp: android.graphics.Bitmap?, glow: () -> Color, side: androidx.compose.ui.unit.Dp, track: Track? = null, onLongPress: () -> Unit) {
     val shape = RoundedCornerShape(26.dp)
     Box(
         Modifier.size(side)
@@ -170,8 +170,8 @@ internal fun GlowCover(bmp: android.graphics.Bitmap?, glow: () -> Color, side: a
             }
             .clip(shape)
             .background(Brush.linearGradient(listOf(Color(0xFF2A2350), Color(0xFF101226))))
-            .pointerInput(Unit) { detectTapGestures(onLongPress = { onLongPress() }) }
-            .semantics { contentDescription = "Cover. Long-press to change the picture" },
+            .coverBubbles(track, bmp, onLongPress)
+            .semantics { contentDescription = "Cover. Hold for playlists, play next and change cover" },
         contentAlignment = Alignment.Center,
     ) {
         if (bmp != null) Image(bmp.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -182,7 +182,7 @@ internal fun GlowCover(bmp: android.graphics.Bitmap?, glow: () -> Color, side: a
 
 /** Soft theme: the cover as a disc set in a raised ring; it turns slowly while music plays. */
 @Composable
-internal fun SoftDisc(bmp: android.graphics.Bitmap?, side: androidx.compose.ui.unit.Dp, playing: Boolean, onLongPress: () -> Unit) {
+internal fun SoftDisc(bmp: android.graphics.Bitmap?, side: androidx.compose.ui.unit.Dp, playing: Boolean, track: Track? = null, onLongPress: () -> Unit) {
     val d = side * 0.98f
     val spin = androidx.compose.animation.core.rememberInfiniteTransition(label = "disc")
     val angle by spin.animateFloat(initialValue = 0f, targetValue = 360f, animationSpec = androidx.compose.animation.core.infiniteRepeatable(tween(24000, easing = androidx.compose.animation.core.LinearEasing)), label = "angle")
@@ -194,8 +194,8 @@ internal fun SoftDisc(bmp: android.graphics.Bitmap?, side: androidx.compose.ui.u
                 .background(Color(0xFF1C1D21))
                 .border(6.dp, Color(0xFF1A1B1F), CircleShape)
                 .graphicsLayer { rotationZ = frozen }
-                .pointerInput(Unit) { detectTapGestures(onLongPress = { onLongPress() }) }
-                .semantics { contentDescription = "Cover. Long-press to change the picture" },
+                .coverBubbles(track, bmp, onLongPress)
+                .semantics { contentDescription = "Cover. Hold for playlists, play next and change cover" },
             contentAlignment = Alignment.Center,
         ) {
             if (bmp != null) Image(bmp.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -1024,8 +1024,10 @@ private fun FlowPlayer(nav: Nav, t: Track, st: PlayState, settings: AppSettings,
                     CoverPager(st) { song, isCurrent ->
                         val b = rememberArtBitmap(albumOf(song), 1000)
                         CoverSwipe.Register(song, b)
-                        if (b != null) Image(b.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                        else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Ico(I.Note, C.TextLow, 96.dp) }
+                        Box(Modifier.fillMaxSize().coverBubbles(song, b) { nav.go(Route.FixArt(albumOf(song)?.key ?: song.albumKey)) }, contentAlignment = Alignment.Center) {
+                            if (b != null) Image(b.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                            else Ico(I.Note, C.TextLow, 96.dp)
+                        }
                         @Suppress("UNUSED_EXPRESSION") isCurrent
                     }
                 }

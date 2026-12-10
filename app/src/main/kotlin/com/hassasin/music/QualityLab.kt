@@ -772,7 +772,7 @@ fun QualityLabScreen(nav: Nav) {
                     }
                 }
                 item {
-                    SettingRow("Tune for each device automatically", if (s.autoTune) "When a DAC, earphones or Bluetooth connect, the app tests them once and sets itself up" else "Off: settings stay as you set them") {
+                    SettingRow("Tune for each device automatically", if (s.autoTune) "When a DAC, earphones or Bluetooth connect, the app tests them once and sets itself up" else "Off: settings stay as you set them", onClick = { val v = !(s.autoTune); AppState.update { it.copy(autoTune = v) } }) {
                         Toggle(s.autoTune, "Tune automatically") { v -> AppState.update { it.copy(autoTune = v) } }
                     }
                 }

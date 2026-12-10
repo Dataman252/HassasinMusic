@@ -293,6 +293,7 @@ class MainActivity : ComponentActivity() {
                     androidx.compose.runtime.LaunchedEffect(Unit) { Thread { DirectHd.init(applicationContext) }.start() }
                     WhatsNew(nav)
                     SelectionBar()
+                    CoverBubbleLayer()
                     AddToPlaylistDialog()
                     DeleteDialog()
                     SetupNudge(nav)

@@ -205,8 +205,8 @@ fun ImmersiveHero(
                     drawContent()
                     drawRect(Brush.verticalGradient(0.62f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
                 }
-                .pointerInput(Unit) { detectTapGestures(onLongPress = { onFixArt() }) }
-                .semantics { contentDescription = "Cover. Long-press to fix the picture" },
+                .coverBubbles(t, art, onFixArt)
+                .semantics { contentDescription = "Cover. Hold for playlists, play next and change cover" },
         ) {
             if (art != null) Image(art.asImageBitmap(), album?.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             else Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF2A2350), Color(0xFF101226)))), contentAlignment = Alignment.Center) {
@@ -359,8 +359,8 @@ fun CoverCard(album: Album?, art: Bitmap?, glow: Color, t: Track, st: PlayState,
                     .shadow(42.dp, shape, ambientColor = glow, spotColor = glow)
                     .clip(shape)
                     .background(Brush.linearGradient(listOf(Color(0xFF2A2350), Color(0xFF101226))))
-                    .pointerInput(Unit) { detectTapGestures(onLongPress = { onFixArt() }) }
-                    .semantics { contentDescription = "Cover. Long-press to fix the picture" },
+                    .coverBubbles(t, art, onFixArt)
+                    .semantics { contentDescription = "Cover. Hold for playlists, play next and change cover" },
                 contentAlignment = Alignment.Center,
             ) {
                 if (art != null) Image(art.asImageBitmap(), album?.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())

@@ -229,7 +229,7 @@ fun UpdateRow() {
                 is UpdateState.Failed -> state.message
                 else -> "Version ${Updater.installedVersion(context)} · checks by itself when the app opens"
             },
-        ) { RoundButton(I.Reset, "Check for updates", { scope.launch { Updater.check(context, force = true) } }, 40.dp) }
+        onClick = { scope.launch { Updater.check(context, force = true) } }) { RoundButton(I.Reset, "Check for updates", { scope.launch { Updater.check(context, force = true) } }, 40.dp) }
         if (state is UpdateState.Available && Updater.dismissedVersion == state.info.version) {
             Chip("Show the update", false) { Updater.dismiss(context, "") }
         }

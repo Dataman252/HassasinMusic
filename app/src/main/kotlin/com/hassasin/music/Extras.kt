@@ -130,6 +130,10 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.17.1" to listOf(
+            "Hold the cover on the player: the song becomes a bubble under your finger, with your recent playlists, New playlist, Play next and Change cover around it. Drag the song onto a playlist and let go, or let go and tap a bubble",
+            "Settings: tap anywhere on a card to open it or switch it, not only the small button on the right",
+        ),
         "0.17.0" to listOf(
             "Arrange the library tabs your way: hold any tab (or tap Arrange) and drag tabs into your order. No dragging needed either: tap a tab and use Earlier / Later. × hides tabs you never use; a new Genres tab waits there to be added. The tab you had open is kept after a restart",
             "Settings are simpler: 8 places in 3 groups (Sound, Library & look, App), each setting in one place only. Audiophile and Sound & output are now one Sound quality page: what you hear now, where it goes and how to check it, with the expert controls folded under Advanced",

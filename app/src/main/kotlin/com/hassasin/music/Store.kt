@@ -79,6 +79,8 @@ data class AppSettings(
     val libraryTab: String = "all",
     /** The folder open in Library → Folders (tree view); empty = the storages. */
     val folderPath: String = "",
+    /** Playlists the cover bubble menu used last (newest first). */
+    val recentPlaylists: List<Long> = emptyList(),
     /** Folders tab: true = storages and a folder tree, false = one flat list. */
     val folderTree: Boolean = true,
     /** Play music only from these folders (empty = every folder). */

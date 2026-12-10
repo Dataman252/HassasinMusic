@@ -254,7 +254,7 @@ fun QualitySetupScreen(nav: Nav) {
                         }
                     }
                     item {
-                        SettingRow("Turn off EQ and effects", if (pure) "Pure mode: nothing shapes the sound. Your EQ and effects come back when you turn it off" else "Keep your EQ and effects as they are") {
+                        SettingRow("Turn off EQ and effects", if (pure) "Pure mode: nothing shapes the sound. Your EQ and effects come back when you turn it off" else "Keep your EQ and effects as they are", onClick = { val it = !(pure); pure = it }) {
                             Toggle(pure, "Turn off EQ and effects") { pure = it }
                         }
                     }
@@ -443,20 +443,20 @@ fun LazyListScope.audiophileItems(nav: Nav, s: AppSettings, ctx: Context) {
     item { PurityCard() }
 
     item { Text("WHERE THE SOUND GOES", style = eyebrow(), modifier = Modifier.padding(top = 8.dp, start = 4.dp)) }
-    item { SettingRow("Output: ${Outputs.of(s.output).title}", "How the sound leaves the phone: Phone, Hi-Res, Direct, USB DAC or Battery saver") { RoundButton(I.Plug, "Output", { nav.go(Route.Sound(5)) }, 40.dp) } }
+    item { SettingRow("Output: ${Outputs.of(s.output).title}", "How the sound leaves the phone: Phone, Hi-Res, Direct, USB DAC or Battery saver", onClick = { nav.go(Route.Sound(5)) }) { RoundButton(I.Plug, "Output", { nav.go(Route.Sound(5)) }, 40.dp) } }
     if (s.output == "hidirect") item {
-        SettingRow("Hi-Res Direct: reach the direct path", if (s.hiDirectUpsample) "Songs at a rate Android would mix are upsampled by the app (×2 or ×4, 64-bit sinc) to the lowest rate it sends direct" else "Off: such songs keep their rate and go through Android's mixer") {
+        SettingRow("Hi-Res Direct: reach the direct path", if (s.hiDirectUpsample) "Songs at a rate Android would mix are upsampled by the app (×2 or ×4, 64-bit sinc) to the lowest rate it sends direct" else "Off: such songs keep their rate and go through Android's mixer", onClick = { val v = !(s.hiDirectUpsample); AppState.update { it.copy(hiDirectUpsample = v) }; Playback.rebuildAudio("hi-res direct rates") }) {
             Toggle(s.hiDirectUpsample, "Reach the direct path") { v -> AppState.update { it.copy(hiDirectUpsample = v) }; Playback.rebuildAudio("hi-res direct rates") }
         }
     }
     item {
-        SettingRow("Direct Volume Control", if (s.dvc) "The app sets the volume in 64-bit; Android's stays at full. Now ${Dvc.label()}" else "Android sets the volume") {
+        SettingRow("Direct Volume Control", if (s.dvc) "The app sets the volume in 64-bit; Android's stays at full. Now ${Dvc.label()}" else "Android sets the volume", onClick = { val v = !(s.dvc); Dvc.enable(ctx, v) }) {
             Toggle(s.dvc, "Direct Volume Control") { v -> Dvc.enable(ctx, v) }
         }
     }
     val mixer = AudioPathInfo.mixerRate(ctx)
     item {
-        SettingRow("App resampler", if (s.appResampler) "Songs not at ${khz(mixer)} kHz are converted by the app, not by Android" else "Off: Android converts songs to its ${khz(mixer)} kHz mixer") {
+        SettingRow("App resampler", if (s.appResampler) "Songs not at ${khz(mixer)} kHz are converted by the app, not by Android" else "Off: Android converts songs to its ${khz(mixer)} kHz mixer", onClick = { val v = !(s.appResampler); AppState.update { it.copy(appResampler = v) }; Playback.rebuildAudio("app resampler") }) {
             Toggle(s.appResampler, "App resampler") { v -> AppState.update { it.copy(appResampler = v) }; Playback.rebuildAudio("app resampler") }
         }
     }
@@ -465,7 +465,7 @@ fun LazyListScope.audiophileItems(nav: Nav, s: AppSettings, ctx: Context) {
     item { LabRow(nav) }
     item { OutputChainCard() }
     item {
-        SettingRow("Pure mode", if (Pure.isOn(s)) "On: EQ, effects, crossfade, ReplayGain and speed are off. Turn it off to bring them all back" else "Turn off everything that changes the sound in one tap (your settings are kept)") {
+        SettingRow("Pure mode", if (Pure.isOn(s)) "On: EQ, effects, crossfade, ReplayGain and speed are off. Turn it off to bring them all back" else "Turn off everything that changes the sound in one tap (your settings are kept)", onClick = { val it = !(Pure.isOn(s)); Pure.set(it) }) {
             Toggle(Pure.isOn(s), "Pure mode") { Pure.set(it) }
         }
     }
@@ -499,7 +499,7 @@ fun LazyListScope.audiophileItems(nav: Nav, s: AppSettings, ctx: Context) {
         }
     }
     item {
-        SettingRow("Peak limiter", if (s.sound.limiter) "Catches peaks over 0 dB after EQ and effects (only works while they are on)" else "Off: boosts can clip; watch the red clipping warning") {
+        SettingRow("Peak limiter", if (s.sound.limiter) "Catches peaks over 0 dB after EQ and effects (only works while they are on)" else "Off: boosts can clip; watch the red clipping warning", onClick = { val v = !(s.sound.limiter); AppState.updateSound { it.copy(limiter = v) }; SoundState.set(AppState.settings.value.sound) }) {
             Toggle(s.sound.limiter, "Peak limiter") { v -> AppState.updateSound { it.copy(limiter = v) }; SoundState.set(AppState.settings.value.sound) }
         }
     }
@@ -572,5 +572,5 @@ private fun LabRow(nav: Nav) {
         p.kind == "usb" && p.rates.isNotEmpty() -> "${cur.name}: ${khz(p.rates.min())}–${khz(p.rates.max())} kHz, ${p.bits.maxOrNull() ?: 0}-bit, ${if (p.dopDsd.isEmpty()) "no native DSD" else "DSD${p.dopDsd.max()} native"}"
         else -> "${cur.name}: tested; ${if (p.limits.isEmpty()) "no limits found" else p.limits.first()}"
     }
-    SettingRow("Test my setup", line) { RoundButton(I.Plug, "Test my setup", { nav.go(Route.QualitySetup) }, 40.dp) }
+    SettingRow("Test my setup", line, onClick = { nav.go(Route.QualitySetup) }) { RoundButton(I.Plug, "Test my setup", { nav.go(Route.QualitySetup) }, 40.dp) }
 }
