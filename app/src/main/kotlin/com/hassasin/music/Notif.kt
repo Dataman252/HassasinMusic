@@ -31,12 +31,13 @@ import java.util.concurrent.CopyOnWriteArrayList
 object NotifLine {
     /** "Bit-perfect", "USB DAC + effects", "Phone + effects"... the same words as the player's pill. */
     fun output(st: PlayState, s: AppSettings): String {
-        val effects = Eq.anyEffect(s.sound, st.usb) && !(s.output == "offload" && !st.usb)
+        val effects = Eq.anyEffect(s.sound, st.usb) && !(s.output == "offload" && !st.usb) && !(s.output == "chipflac" && ChipFlacSink.active.isNotEmpty())
         return when {
             DsdPlayback.converted(st) -> "DSD → PCM"
             st.usb -> if (st.untouched) "Bit-perfect" else "USB DAC + effects"
             st.phoneDirect -> if (st.untouched) "Direct" else "Direct + effects"
             s.output == "usb_android" && AndroidBitPerfect.active.isNotEmpty() -> "Bit-perfect"
+            s.output == "chipflac" && ChipFlacSink.active.isNotEmpty() -> "Chip FLAC"
             s.output == "offload" && AudioPathInfo.path.value.offload -> "Battery saver"
             effects -> "Effects on"
             else -> ""

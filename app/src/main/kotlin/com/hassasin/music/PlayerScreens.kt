@@ -833,6 +833,8 @@ fun QualityLine(t: Track) {
                 s.output == "usb_android" && AndroidBitPerfect.active.isNotEmpty() -> "USB DAC via Android: ${AndroidBitPerfect.active}"
                 s.output == "usb_android" -> "Phone (Android bit-perfect not available for this song)"
                 s.output == "usb" -> "Phone (no DAC plugged in)"
+                s.output == "chipflac" && ChipFlacSink.active.isNotEmpty() -> "Chip FLAC: ${ChipFlacSink.active}"
+                s.output == "chipflac" -> "Phone (Chip FLAC takes FLAC files only)"
                 s.output == "offload" && !path.offload -> "Phone (Battery saver doesn't take this file type)"
                 else -> mode.title
             })

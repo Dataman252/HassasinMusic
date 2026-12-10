@@ -241,6 +241,9 @@ class UsbAudioSink(
 
     private fun khz(hz: Int) = if (hz % 1000 == 0) "${hz / 1000} kHz" else "%.1f kHz".format(hz / 1000.0)
 
+    /** Chip FLAC took the song: close the phone's direct output (not the USB DAC) so it is free again. */
+    fun releaseDirect() { if (usb && session?.kind != "usb") { session?.flush(); useFallback() } }
+
     /** Hands the DAC back to Android. */
     private fun useFallback() {
         UsbLive.active = false

@@ -66,9 +66,10 @@ object OutputChain {
         out += when {
             t.bits == 1 -> ChainStep("Decoder", DsdPlayback.describe(), if (DsdPlayback.dopRate > 0) ChainStep.UNTOUCHED else ChainStep.CHANGED)
             flacChip.isNotEmpty() -> ChainStep("Decoder", "Phone's audio chip decodes the FLAC itself (offload)", ChainStep.UNTOUCHED)
+            ChipFlacSink.active.isNotEmpty() -> ChainStep("Decoder", "Android's own player (the audio chip where the phone offloads FLAC)", ChainStep.UNTOUCHED)
             else -> ChainStep("Decoder", "$dec · $decLong", if (dec == "…") ChainStep.NEUTRAL else ChainStep.UNTOUCHED)
         }
-        val effects = Eq.anyEffect(s.sound, st.usb) && !(s.output == "offload" && !st.usb)
+        val effects = Eq.anyEffect(s.sound, st.usb) && !(s.output == "offload" && !st.usb) && !(s.output == "chipflac" && ChipFlacSink.active.isNotEmpty())
         val dsp = buildList {
             if (effects) add("EQ / effects (64-bit)")
             if (Dvc.on() && Dvc.step() < Dvc.STEPS) add("volume ${Dvc.label()} (64-bit)")
@@ -87,6 +88,7 @@ object OutputChain {
                 else -> ChainStep("Output", "Hi-Res Direct asked, but Android mixes ${khz(st.dacRate)} kHz on this output (no direct path at this rate)", ChainStep.CHANGED)
             }
             st.phoneDirect -> ChainStep("Output", "Phone direct (exclusive) · ${khz(st.dacRate)} kHz${if (st.untouched) ", native rate" else ", converted by the app"}", if (st.untouched) ChainStep.UNTOUCHED else ChainStep.CHANGED)
+            ChipFlacSink.active.isNotEmpty() -> ChainStep("Output", "Chip FLAC · ${ChipFlacSink.active} (the phone decides offload: native rate on the chip, or its mixer)", ChainStep.NEUTRAL)
             flacChip.isNotEmpty() -> ChainStep("Output", "Offload · $flacChip (native rate, CPU asleep)", ChainStep.UNTOUCHED)
             p.offload -> ChainStep("Output", "Offload · the audio chip plays the file (native rate)", ChainStep.UNTOUCHED)
             s.output == "usb_android" && AndroidBitPerfect.active.isNotEmpty() -> ChainStep("Output", "Android bit-perfect USB · ${AndroidBitPerfect.active}", ChainStep.UNTOUCHED)
@@ -231,7 +233,7 @@ fun OutputChainCard() {
         }
     }
     if (showCharging) ChargingDialog { showCharging = false }
-    val steps = remember(st, s, path, FlacOffloadSink.active) { OutputChain.steps(context, st, s) }
+    val steps = remember(st, s, path, FlacOffloadSink.active, ChipFlacSink.active) { OutputChain.steps(context, st, s) }
     if (steps.isEmpty()) return
     Column(Modifier.fillMaxWidth().raised().padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {

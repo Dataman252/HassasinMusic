@@ -26,6 +26,11 @@ object Outputs {
             effects = true, tags = listOf("Native rate", "No mixer", "App effects", "Battery: low"),
         ),
         OutputMode(
+            "chipflac", "Chip FLAC",
+            "FLAC played by Android's own player, so phones that can hand FLAC to the audio chip (like Sony's player on Xiaomi and POCO) decode it there at the song's own rate. Other files play as Phone. App effects, the visualizer and app volume pause for FLAC.",
+            effects = false, tags = listOf("Native rate", "Phone's player", "Battery: lowest"),
+        ),
+        OutputMode(
             "direct", "Exclusive (MMAP)",
             "Android's low-latency exclusive stream (MMAP): skips the mixer and the phone's processing, at the hardware's fixed rate; other rates are converted by the app.",
             effects = true, tags = listOf("No phone processing", "App effects", "Battery: medium"),
@@ -55,7 +60,7 @@ object Outputs {
     fun of(key: String): OutputMode = ALL.firstOrNull { it.key == key } ?: ALL.first()
 
     /** The options this phone can use: Direct (phone) only where the phone allows it. */
-    fun shown(): List<OutputMode> = ALL.also { AndroidDirectSession.knownVersion }.filter { (it.key != "direct" || PhoneDirectSession.available == true) && (it.key != "hidirect" || AppState.settings.value.output == "hidirect" || (AndroidDirectSession.supported && OutputNow.kind != "usb" && OutputNow.kind != "bt")) }
+    fun shown(): List<OutputMode> = ALL.also { AndroidDirectSession.knownVersion }.filter { (it.key != "direct" || PhoneDirectSession.available == true) && (it.key != "hidirect" || AppState.settings.value.output == "hidirect" || (AndroidDirectSession.supported && OutputNow.kind != "usb" && OutputNow.kind != "bt")) && (it.key != "chipflac" || AppState.settings.value.output == "chipflac" || (OutputNow.kind != "usb" && OutputNow.kind != "bt")) }
 
     /** Codecs the phone's audio chip can decode itself (offload), checked with Android. */
     fun offloadCodecs(context: Context): List<String> {
@@ -85,6 +90,11 @@ object Outputs {
                 if (r == null) "On this output: testing which rates Android sends direct…"
                 else if (r.isEmpty()) "On this phone and output: Android mixes every rate (no direct path for apps)."
                 else "On this output: direct at ${r.joinToString(" · ") { khz(it) }} kHz (tested)." + if (r.min() > 48_000) " 44.1 and 48 kHz songs are upsampled to reach it." else ""
+            }
+            "chipflac" -> when {
+                ChipFlacSink.broken -> "On this phone: Android's player failed, so FLAC plays as Phone until the app restarts."
+                ChipFlacSink.active.isNotEmpty() -> "Now: ${ChipFlacSink.active}. Android decides whether the chip decodes it; a logcat showing compress-offload-playback confirms it."
+                else -> "On this phone: Android decides whether the chip decodes FLAC (most Qualcomm phones do). Plays as Phone for other files."
             }
             "direct" -> "On this phone: the hardware runs at $mixer. Songs at that rate arrive untouched; others are converted by the app's own high-quality converter. Not for Bluetooth."
             "usb_android" -> when (val d = AndroidBitPerfect.describe(context)) {

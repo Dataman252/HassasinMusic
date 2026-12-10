@@ -276,12 +276,13 @@ fun SignalPill(st: PlayState, s: AppSettings, compact: Boolean = false, onClick:
 private fun CompactSignal(st: PlayState, s: AppSettings, onClick: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val path by AudioPathInfo.path.collectAsState()
-    val effects = Eq.anyEffect(s.sound, st.usb) && !(s.output == "offload" && !st.usb)
+    val effects = Eq.anyEffect(s.sound, st.usb) && !(s.output == "offload" && !st.usb) && !(s.output == "chipflac" && ChipFlacSink.active.isNotEmpty())
     val label = when {
         DsdPlayback.converted(st) -> "DSD → PCM"
         st.usb -> if (st.untouched) "Bit-perfect" else "USB DAC + effects"
         st.phoneDirect -> if (st.untouched) "Direct · untouched" else if (effects) "Direct + effects" else "Direct"
         s.output == "usb_android" && AndroidBitPerfect.active.isNotEmpty() -> "Bit-perfect (Android)"
+        s.output == "chipflac" && ChipFlacSink.active.isNotEmpty() -> "Chip FLAC"
         s.output == "offload" && path.offload -> "Battery saver"
         s.output == "hires" && !effects -> "Hi-Res"
         else -> if (effects) "Phone + effects" else "Phone"

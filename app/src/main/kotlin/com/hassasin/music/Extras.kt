@@ -130,6 +130,9 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.16.0" to listOf(
+            "New output: Chip FLAC. FLAC is played by Android's own player, the way Sony's player does it, so phones that can hand FLAC to their audio chip (Xiaomi and POCO, most Qualcomm phones) decode it there at the song's own rate, past the 48 kHz mixer. Queue, notification, lyrics and seeking work as usual; app effects, the visualizer and app volume pause for FLAC songs",
+        ),
         "0.15.10" to listOf(
             "Hi-Res Direct on MIUI: a second, safer way to find its way through MIUI's audio object, and the output report now shows exactly what the phone's audio object looks like where it still can't",
         ),

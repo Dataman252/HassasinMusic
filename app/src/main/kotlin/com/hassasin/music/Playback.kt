@@ -83,11 +83,13 @@ private class MusicRenderersFactory(context: Context) : DefaultRenderersFactory(
             .build()
         val android = DualSink.create(tuned, hires)
         // Outermost: FLAC straight to the phone's audio chip in Battery saver (see FlacOffloadSink).
-        return FlacOffloadSink(UsbAudioSink(context, android, SoundEngine(forUsb = true)) {
+        // Chip FLAC (outermost): FLAC handed to Android's own player, which offloads it to the chip where it can.
+        lateinit var usbSink: UsbAudioSink
+        return ChipFlacSink(context, FlacOffloadSink(UsbAudioSink(context, android, SoundEngine(forUsb = true)) {
             val s = AppState.settings.value
             // During a call the DAC belongs to Android, so the call uses your earphones and the DAC's microphone.
             UsbOutputSettings(enabled = s.output == "usb" && !Playback.callActive && !Playback.labHold, phoneDirect = s.output == "direct" && !Playback.callActive, androidDirect = s.output == "hidirect" && !Playback.callActive, volumeDb = s.dacVolumeDb, maxDb = s.dacMaxDb)
-        })
+        }.also { usbSink = it })) { usbSink.releaseDirect() }
     }
 }
 
