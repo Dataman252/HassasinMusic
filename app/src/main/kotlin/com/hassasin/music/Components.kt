@@ -6,6 +6,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -352,16 +353,24 @@ fun StatusDot(text: String, color: Color = C.Ok, textColor: Color = C.OkText) {
 
 data class MenuAction(val label: String, val action: () -> Unit)
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun TrackRow(t: Track, playing: Boolean, onClick: () -> Unit, actions: List<MenuAction>, showArt: Boolean = true, number: Int? = null) {
+fun TrackRow(t: Track, playing: Boolean, onClick: () -> Unit, actions: List<MenuAction>, showArt: Boolean = true, number: Int? = null, selectable: Boolean = true) {
     var menu by remember { mutableStateOf(false) }
+    val picked = t.id in Select.ids
     Row(
         Modifier.fillMaxWidth()
             .then(if (playing) Modifier.padding(horizontal = 10.dp).recessed(RoundedCornerShape(18.dp)) else Modifier)
-            .clickable(onClick = onClick)
+            .then(if (picked) Modifier.background(C.Amber.copy(alpha = 0.10f)) else Modifier)
+            .then(if (selectable) Modifier.combinedClickable(onClick = { if (Select.active) Select.toggle(t) else onClick() }, onLongClick = { Select.toggle(t) }) else Modifier.clickable(onClick = onClick))
             .padding(start = if (playing) 10.dp else 20.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (selectable && Select.active) {
+            Box(Modifier.padding(end = 12.dp).size(24.dp).clip(CircleShape).then(if (picked) Modifier.background(C.Amber) else Modifier.background(Color.White.copy(alpha = 0.10f))), contentAlignment = Alignment.Center) {
+                if (picked) Text("✓", style = body(14.sp, FontWeight.Bold, Color.Black))
+            }
+        }
         if (showArt) ArtBox(albumOf(t), 58.dp, 12.dp)
         else Box(Modifier.width(32.dp), contentAlignment = Alignment.CenterStart) {
             Text(number?.toString() ?: "", style = mono(12.sp, color = if (playing) C.Amber else C.TextLow))

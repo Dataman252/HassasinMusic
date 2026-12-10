@@ -130,9 +130,12 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.15.4" to listOf(
+            "Delete from phone now works: from the ⋯ menu of any song in the Library, search, albums and playlists, and from the player's ⋯ sheet. The app asks first, then Android asks once more, and the song leaves the library right away",
+            "Select many songs: long-press a song, tap others (or Select all), then Play next, Add to playlist or Delete",
+        ),
         "0.15.3" to listOf(
             "Fixed: some FLAC songs stopped by themselves at the same spot every time (for example at 1:35). The FLAC reader mistook a few bytes inside the music for the start of a new frame and cut the frame short; it now checks each frame's checksum before splitting",
-            "Delete from phone: the song's ⋯ sheet can delete the file itself (asks twice, then Android asks once more)",
         ),
         "0.15.2" to listOf(
             "USB DAC and USB DAC via Android are greyed out until a USB DAC is plugged in",

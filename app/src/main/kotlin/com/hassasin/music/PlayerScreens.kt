@@ -738,6 +738,7 @@ fun QueueScreen(nav: Nav, sheet: Boolean = false) {
                             MenuAction("Remove from queue") { Playback.removeAt(i) }.takeIf { i != st.index },
                             MenuAction("Go to album") { nav.go(Route.AlbumDetail(t.albumKey)) },
                         ),
+                        selectable = false,
                     )
                 }
             }

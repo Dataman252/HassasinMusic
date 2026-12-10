@@ -172,6 +172,7 @@ fun PlaylistScreen(nav: Nav, id: Long) {
     val st by Playback.state.collectAsState()
     val p = all.firstOrNull { it.id == id } ?: Playlists.get(id) ?: return
     val tracks = remember(p, lib) { Playlists.tracks(p) }
+    androidx.compose.runtime.LaunchedEffect(tracks) { Select.pool = tracks }
     var renaming by remember { mutableStateOf(false) }
     var name by remember(p.name) { mutableStateOf(p.name) }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/x-mpegurl")) { uri ->

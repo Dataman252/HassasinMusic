@@ -215,6 +215,7 @@ class MainActivity : ComponentActivity() {
                 if (!granted) PermissionScreen { askPermissions.launch(arrayOf(audioPermission)) }
                 else {
                     val base = nav.base
+                    androidx.compose.runtime.LaunchedEffect(base) { Select.clear() }
                     val depth = nav.stack.count { !it.isSheet }
                     var lastDepth by remember { mutableIntStateOf(depth) }
                     val forward = depth >= lastDepth
@@ -286,7 +287,9 @@ class MainActivity : ComponentActivity() {
                     SongSheetHost(nav)
                     androidx.compose.runtime.LaunchedEffect(Unit) { Thread { DirectHd.init(applicationContext) }.start() }
                     WhatsNew(nav)
+                    SelectionBar()
                     AddToPlaylistDialog()
+                    DeleteDialog()
                     SetupNudge(nav)
                     TunedBanner(nav)
                     TourOverlay(nav)

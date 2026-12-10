@@ -66,6 +66,8 @@ fun songActions(nav: Nav, t: Track): List<MenuAction> = listOf(
     MenuAction("Fix album art") { nav.go(Route.FixArt(albumOf(t)?.key ?: t.albumKey)) },
     MenuAction("Edit tags") { nav.go(Route.EditTags(t.id)) },
     MenuAction("Add to playlist…") { AddToPlaylist.songs = listOf(t) },
+    MenuAction("Select") { Select.toggle(t) },
+    MenuAction("Delete from phone…") { Deleter.ask(listOf(t)) },
 )
 
 private data class Tile(val label: String, val count: String, val icon: String, val route: Route, val hot: Boolean = false)
@@ -251,6 +253,7 @@ fun TracksScreen(nav: Nav, r: Route.Tracks) {
     val stats by AppState.stats.collectAsState()
     val st by Playback.state.collectAsState()
     val tracks = remember(lib, stats, r) { tracksFor(r.kind, r.arg, lib, stats) }
+    androidx.compose.runtime.LaunchedEffect(tracks) { Select.pool = tracks }
     Backdrop(Color(0xFF1B1F4A)) {
         LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = 16.dp)) {
             item { Header(r.title, { nav.back() }) }
@@ -279,6 +282,7 @@ fun AlbumScreen(nav: Nav, key: String) {
         LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = 16.dp)) {
             item { Header("", { nav.back() }) { RoundButton(I.Image, "Fix album art", { nav.go(Route.FixArt(a.key)) }) } }
             item {
+                androidx.compose.runtime.LaunchedEffect(a.tracks) { Select.pool = a.tracks }
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                     ArtBox(a, 240.dp, 22.dp)
                     Spacer(Modifier.height(18.dp))
@@ -307,6 +311,7 @@ fun SearchScreen(nav: Nav) {
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     val words = q.lowercase(Locale.ROOT).split(' ').filter { it.isNotBlank() }
     val songs = remember(q, lib) { if (words.isEmpty()) emptyList() else lib.tracks.filter { t -> val s = "${t.title} ${t.artist} ${t.album}".lowercase(Locale.ROOT); words.all { it in s } }.take(80) }
+    androidx.compose.runtime.LaunchedEffect(songs) { Select.pool = songs }
     val albums = remember(q, lib) { if (words.isEmpty()) emptyList() else lib.albums.filter { a -> val s = "${a.title} ${a.artist}".lowercase(Locale.ROOT); words.all { it in s } }.take(20) }
     Backdrop(Color(0xFF1B1F4A)) {
         LazyColumn(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -427,6 +432,7 @@ fun LibraryHub(nav: Nav) {
                     else -> {
                         val kind = LIB_TABS[tab].kind
                         val tracks = remember(lib, stats, kind) { tracksFor(kind, "", lib, stats) }
+                        androidx.compose.runtime.LaunchedEffect(tracks) { Select.pool = tracks }
                         LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
                             item {
                                 if (tracks.isNotEmpty()) {
