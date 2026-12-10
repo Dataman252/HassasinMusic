@@ -217,11 +217,36 @@ fun CategoryScreen(nav: Nav, kind: String) {
     }
 }
 
+/** The song-list orders offered by the Sort chip. */
+val SONG_SORTS = listOf("auto" to "Default", "title" to "Title", "artist" to "Artist", "album" to "Album", "added" to "Date added", "length" to "Length", "file" to "File name")
+
+/** Ranked lists (top, most played, recent…) keep their own order whatever the Sort choice. */
+fun sortable(kind: String) = kind !in setOf("top", "most", "played", "recent")
+
 fun tracksFor(kind: String, arg: String, lib: LibraryData, stats: Map<Long, TrackStat>): List<Track> {
+    val base = tracksDefault(kind, arg, lib, stats)
+    val by = AppState.settings.value.songSort
+    if (by == "auto" || !sortable(kind)) return base
+    fun low(s: String) = s.lowercase(Locale.ROOT)
+    return when (by) {
+        "title" -> base.sortedBy { low(ArtRepo.cleanSongTitle(it.title).ifBlank { it.title }) }
+        "artist" -> base.sortedWith(compareBy({ low(it.artist.ifBlank { "\uFFFF" }) }, { low(it.title) }))
+        "album" -> base.sortedWith(compareBy({ low(it.album.ifBlank { "\uFFFF" }) }, { it.discNo }, { it.trackNo }, { low(it.title) }))
+        "added" -> base.sortedByDescending { it.dateAdded }
+        "length" -> base.sortedByDescending { it.durationMs }
+        "file" -> base.sortedBy { low(it.path.substringAfterLast('/')) }
+        else -> base
+    }
+}
+
+private fun tracksDefault(kind: String, arg: String, lib: LibraryData, stats: Map<Long, TrackStat>): List<Track> {
     val t = lib.tracks
     return when (kind) {
         "artist" -> t.filter { arg in Library.splitArtists(it.artist) || it.albumArtist == arg }.sortedWith(compareBy({ it.album.lowercase(Locale.ROOT) }, { it.discNo }, { it.trackNo }))
-        "folder" -> t.filter { it.folder == arg }.sortedWith(compareBy({ it.discNo }, { it.trackNo }, { it.path.lowercase(Locale.ROOT) }))
+        "folder" -> t.filter { it.folder == arg }.let { f ->
+            if (f.map { it.albumKey }.distinct().size <= 1) f.sortedWith(compareBy({ it.discNo }, { it.trackNo }, { it.path.lowercase(Locale.ROOT) }))
+            else f.sortedBy { it.title.lowercase(Locale.ROOT) }
+        }
         "genre" -> t.filter { it.genre == arg }.sortedBy { it.title.lowercase(Locale.ROOT) }
         "hires" -> t.filter { it.hiRes }.sortedBy { it.title.lowercase(Locale.ROOT) }
         "top" -> t.filter { (stats[it.id]?.rating ?: 0) >= 4 }.sortedByDescending { stats[it.id]?.rating ?: 0 }
@@ -229,6 +254,25 @@ fun tracksFor(kind: String, arg: String, lib: LibraryData, stats: Map<Long, Trac
         "played" -> t.filter { (stats[it.id]?.lastPlayed ?: 0) > 0 }.sortedByDescending { stats[it.id]?.lastPlayed ?: 0 }.take(100)
         "recent" -> t.filter { System.currentTimeMillis() / 1000 - it.dateAdded < 30L * 24 * 3600 }.sortedByDescending { it.dateAdded }
         else -> t.sortedBy { it.title.lowercase(Locale.ROOT) }
+    }
+}
+
+/** "Sort: Title ▾": one order for every song list (ranked lists keep theirs). */
+@Composable
+private fun SortChip() {
+    val now = AppState.settings.collectAsState().value.songSort
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Text("Sort: ${SONG_SORTS.firstOrNull { it.first == now }?.second ?: "Default"} ▾", style = body(13.sp, FontWeight.SemiBold, C.AmberText),
+            modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { open = true }.padding(horizontal = 10.dp, vertical = 6.dp))
+        androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = Color(0xFF171925)) {
+            SONG_SORTS.forEach { (key, label) ->
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(if (key == now) "✓  $label" else "    $label", style = body(14.sp, if (key == now) FontWeight.Bold else FontWeight.Normal, if (key == now) C.AmberText else C.TextHi)) },
+                    onClick = { open = false; AppState.update { it.copy(songSort = key) } },
+                )
+            }
+        }
     }
 }
 
@@ -252,13 +296,17 @@ fun TracksScreen(nav: Nav, r: Route.Tracks) {
     val lib by AppState.library.collectAsState()
     val stats by AppState.stats.collectAsState()
     val st by Playback.state.collectAsState()
-    val tracks = remember(lib, stats, r) { tracksFor(r.kind, r.arg, lib, stats) }
+    val sort = AppState.settings.collectAsState().value.songSort
+    val tracks = remember(lib, stats, r, sort) { tracksFor(r.kind, r.arg, lib, stats) }
     androidx.compose.runtime.LaunchedEffect(tracks) { Select.pool = tracks }
     Backdrop(Color(0xFF1B1F4A)) {
         LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = 16.dp)) {
             item { Header(r.title, { nav.back() }) }
             item {
-                Text("${tracks.size} song${if (tracks.size == 1) "" else "s"} · ${fmtTime(tracks.sumOf { it.durationMs })}", style = body(13.sp, color = C.TextMid), modifier = Modifier.padding(start = 20.dp, bottom = 12.dp))
+                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("${tracks.size} song${if (tracks.size == 1) "" else "s"} · ${fmtTime(tracks.sumOf { it.durationMs })}", style = body(13.sp, color = C.TextMid), modifier = Modifier.weight(1f))
+                    if (sortable(r.kind) && tracks.size > 1) SortChip()
+                }
                 if (tracks.isNotEmpty()) PlayShuffleRow(tracks)
                 Spacer(Modifier.height(8.dp))
                 if (tracks.isEmpty()) Text(
@@ -431,12 +479,16 @@ fun LibraryHub(nav: Nav) {
                     "folders" -> GroupList(nav, "folders", lib)
                     else -> {
                         val kind = LIB_TABS[tab].kind
-                        val tracks = remember(lib, stats, kind) { tracksFor(kind, "", lib, stats) }
+                        val sort = AppState.settings.collectAsState().value.songSort
+                        val tracks = remember(lib, stats, kind, sort) { tracksFor(kind, "", lib, stats) }
                         androidx.compose.runtime.LaunchedEffect(tracks) { Select.pool = tracks }
                         LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
                             item {
                                 if (tracks.isNotEmpty()) {
-                                    Text("${tracks.size} song${if (tracks.size == 1) "" else "s"} · ${fmtTime(tracks.sumOf { it.durationMs })}", style = body(12.sp, color = C.TextMid), modifier = Modifier.padding(start = 20.dp, bottom = 10.dp))
+                                    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Text("${tracks.size} song${if (tracks.size == 1) "" else "s"} · ${fmtTime(tracks.sumOf { it.durationMs })}", style = body(12.sp, color = C.TextMid), modifier = Modifier.weight(1f))
+                                        if (sortable(kind) && tracks.size > 1) SortChip()
+                                    }
                                     PlayShuffleRow(tracks)
                                     Spacer(Modifier.height(8.dp))
                                 } else Text(

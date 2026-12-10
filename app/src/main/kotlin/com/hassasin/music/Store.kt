@@ -67,6 +67,8 @@ data class AppSettings(
     val artSharpness: Int = 0,
     /** Shorter files (ringtones, voice notes) are left out of the library. */
     val minDurationSec: Int = 45,
+    /** How song lists are ordered: auto, title, artist, album, added, length, file. */
+    val songSort: String = "auto",
     /** Play music only from these folders (empty = every folder). */
     val musicFolders: List<String> = emptyList(),
     val hiddenFolders: List<String> = listOf("WhatsApp", "Notifications", "Ringtones", "Alarms", "Recordings", "Call"),

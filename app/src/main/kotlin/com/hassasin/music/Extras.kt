@@ -130,6 +130,12 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.15.5" to listOf(
+            "Sort songs: a Sort chip on song lists (Title, Artist, Album, Date added, Length, File name; Default keeps each list's own order)",
+            "Fixed: a folder with songs from many albums was ordered by track number, which looked random; it is now A to Z by title (a folder holding one album still plays in track order)",
+            "Exclusive (MMAP): the quality panel now says what is really sent (rate and bit depth) and that Android's mixer is skipped, instead of a blank line and the mixer",
+            "Diagnostics: the direct PCM check now also works on Android 10, 11 and 12",
+        ),
         "0.15.4" to listOf(
             "Delete from phone now works: from the ⋯ menu of any song in the Library, search, albums and playlists, and from the player's ⋯ sheet. The app asks first, then Android asks once more, and the song leaves the library right away",
             "Select many songs: long-press a song, tap others (or Select all), then Play next, Add to playlist or Delete",

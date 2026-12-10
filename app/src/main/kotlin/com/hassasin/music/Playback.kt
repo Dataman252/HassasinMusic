@@ -49,6 +49,9 @@ data class PlayState(
     val dacName: String = "",
     val dacRate: Int = 0,
     val dacBits: Int = 0,
+    /** What the direct output writes: "phone" (exclusive MMAP), "android", "usb", or "". */
+    val outKind: String = "",
+    val outBits: Int = 0,
     val gaps: Long = 0,
 )
 
@@ -501,6 +504,8 @@ object Playback {
             dacName = dac?.productName ?: "",
             dacRate = (sess as? PhoneDirectSession)?.hwRate ?: sess?.outRate ?: 0,
             dacBits = UsbLive.fileBits,
+            outKind = if (UsbLive.active) UsbLive.kind else "",
+            outBits = sess?.outBits ?: 0,
             gaps = sess?.underruns() ?: 0,
         )
         if (t != null && t.id != lastTrackId) { lastTrackId = t.id }

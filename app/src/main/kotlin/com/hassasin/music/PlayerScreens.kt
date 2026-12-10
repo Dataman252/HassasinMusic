@@ -827,7 +827,8 @@ fun QualityLine(t: Track) {
             Text("DECODING & OUTPUT", style = eyebrow(), modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 2.dp))
             DetailRow("Mode", when {
                 st.usb -> if (st.untouched) "USB DAC, bit-perfect" else "USB DAC, with effects"
-                st.phoneDirect -> "Direct (phone): ${if (st.untouched) "untouched" else "converted to ${khz(st.dacRate)} kHz by the app"}, no phone processing"
+                st.phoneDirect && st.outKind == "phone" -> "Exclusive (MMAP): ${if (st.untouched) "untouched" else "converted to ${khz(st.dacRate)} kHz by the app"}, no phone processing"
+                st.phoneDirect -> "Direct: ${if (st.untouched) "untouched" else "converted to ${khz(st.dacRate)} kHz by the app"}, no phone processing"
                 s.output == "direct" -> "Phone (direct output not available right now)"
                 s.output == "usb_android" && AndroidBitPerfect.active.isNotEmpty() -> "USB DAC via Android: ${AndroidBitPerfect.active}"
                 s.output == "usb_android" -> "Phone (Android bit-perfect not available for this song)"
@@ -839,6 +840,14 @@ fun QualityLine(t: Track) {
             if (st.usb) {
                 DetailRow("Sent as", "${khz(st.dacRate)} kHz ${if (st.untouched) "untouched samples" else "32-bit, after the app's effects"}")
                 DetailRow("Plays on", "${st.dacName.ifBlank { "USB DAC" }} directly, skipping Android's mixer and the phone's tuning")
+            } else if (st.phoneDirect) {
+                // The app's own direct stream: Android's AudioTrack path (and its mixer) is not used.
+                val bits = when (st.outBits) { 16 -> "16-bit (dithered by the app)"; 0 -> ""; else -> "${st.outBits}-bit" }
+                DetailRow("Sent as", listOf("${khz(st.dacRate)} kHz", bits).filter { it.isNotBlank() }.joinToString(" · ") +
+                    if (st.untouched) ", untouched samples" else if (info.sampleRate > 0 && info.sampleRate != st.dacRate) ", from ${khz(info.sampleRate)} kHz by the app's resampler" else "")
+                DetailRow("Android mixer", "Skipped: the app writes straight to the audio hardware")
+                DetailRow("Plays on", AudioPathInfo.device(ctx))
+                DetailRow("App effects", if (Eq.anyEffect(s.sound, false)) "On" else "Off")
             } else {
                 val mixer = AudioPathInfo.mixerRate(ctx)
                 DetailRow("Sent as", if (path.offload) "Compressed file to the audio chip" else "${AudioPathInfo.encodingName(path.trackEncoding)}${if (path.trackRate > 0) " · ${khz(path.trackRate)} kHz" else ""}")

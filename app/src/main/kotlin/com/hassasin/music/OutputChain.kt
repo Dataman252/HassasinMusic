@@ -152,7 +152,19 @@ object OutputChain {
         for (r in listOf(44100, 48000, 96000, 192000)) sb.appendLine("  FLAC ${khz(r)} kHz: ${if (FlacOffloadSink.chipCanPlay(r, 2)) "yes" else "no"}")
         if (FlacOffloadSink.broken) sb.appendLine("  FLAC offload failed this session (fell back to decoding)")
         sb.appendLine()
-        sb.appendLine("DIRECT PCM (Android 13+ check)")
+        sb.appendLine("DIRECT PCM")
+        if (Build.VERSION.SDK_INT in 29..32) {
+            // Android 10–12: the older yes/no check, per format and rate.
+            val encs = listOf("16" to AudioFormat.ENCODING_PCM_16BIT, "24" to AudioFormat.ENCODING_PCM_24BIT_PACKED, "32" to AudioFormat.ENCODING_PCM_32BIT, "float" to AudioFormat.ENCODING_PCM_FLOAT)
+            for (r in listOf(44100, 48000, 96000, 192000)) {
+                val line = encs.joinToString("  ") { (n, e) ->
+                    val f = runCatching { AudioFormat.Builder().setEncoding(e).setSampleRate(r).setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).build() }.getOrNull()
+                    val ok = f?.let { runCatching { android.media.AudioTrack.isDirectPlaybackSupported(it, attrs) }.getOrNull() }
+                    "$n:${when (ok) { true -> "direct"; false -> "no"; null -> "?" }}"
+                }
+                sb.appendLine("  ${khz(r)} kHz  $line")
+            }
+        }
         if (Build.VERSION.SDK_INT >= 33) {
             val encs = listOf("16" to AudioFormat.ENCODING_PCM_16BIT, "24" to AudioFormat.ENCODING_PCM_24BIT_PACKED, "32" to AudioFormat.ENCODING_PCM_32BIT, "float" to AudioFormat.ENCODING_PCM_FLOAT)
             for (r in listOf(44100, 48000, 96000, 192000)) {
@@ -163,7 +175,7 @@ object OutputChain {
                 }
                 sb.appendLine("  ${khz(r)} kHz  $line")
             }
-        } else sb.appendLine("  (needs Android 13)")
+        } else if (Build.VERSION.SDK_INT < 29) sb.appendLine("  (needs Android 10)")
         sb.appendLine("Phone direct (exclusive AAudio): ${when (PhoneDirectSession.available) { true -> "available"; false -> "blocked by this phone"; null -> "not checked" }}")
         sb.appendLine("Android bit-perfect USB: ${AndroidBitPerfect.describe(context) ?: "no USB DAC / needs Android 14"}")
         sb.appendLine()
