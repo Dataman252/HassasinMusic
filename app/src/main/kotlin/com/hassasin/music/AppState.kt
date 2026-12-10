@@ -267,6 +267,15 @@ object AppState {
         scan()
     }
 
+    /** The file is gone from the phone: drop it from the library now (no full rescan needed). */
+    fun forgetTrack(id: Long) {
+        val lib = _library.value
+        val tracks = lib.tracks.filterNot { it.id == id }
+        if (tracks.size == lib.tracks.size) return
+        ArtRepo.setLibrary(tracks)
+        _library.value = lib.copy(tracks = tracks, albums = Library.albums(tracks))
+    }
+
     suspend fun scan() {
         val all = withContext(Dispatchers.IO) { Library.scan(appContext, _settings.value) }
         val chosen = _settings.value.musicFolders

@@ -46,6 +46,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 
 /** The player's ⋯ menu: one tidy sheet for the song (rate, go to, playlist, tags, cover) and playback (speed, sleep timer). */
 object SongSheet {
@@ -80,6 +84,31 @@ private fun SheetBody(nav: Nav, t: Track, close: () -> Unit) {
     val rating = stats[t.id]?.rating ?: 0
     val album = albumOf(t)
     fun go(r: Route) { close(); nav.go(r) }
+    val context = LocalContext.current
+    var askDelete by remember(t.id) { mutableStateOf(false) }
+    var deleteNote by remember(t.id) { mutableStateOf("") }
+    fun gone() { Playback.forget(t.id); AppState.forgetTrack(t.id); close() }
+    fun deleteNow(): Boolean = runCatching { context.contentResolver.delete(TagWriter.uriOf(t), null, null) > 0 }.getOrDefault(false)
+    // Android asks the listener itself ("Allow … to delete this audio file?"); on Android 10 the delete is tried again after "Allow".
+    val allow = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
+        if (r.resultCode != android.app.Activity.RESULT_OK) deleteNote = "Not deleted."
+        else if (android.os.Build.VERSION.SDK_INT >= 30 || deleteNow()) gone()
+        else deleteNote = "Android didn't delete the file."
+    }
+    fun delete() {
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            val pi = android.provider.MediaStore.createDeleteRequest(context.contentResolver, listOf(TagWriter.uriOf(t)))
+            allow.launch(IntentSenderRequest.Builder(pi.intentSender).build())
+            return
+        }
+        try {
+            if (context.contentResolver.delete(TagWriter.uriOf(t), null, null) > 0) gone() else deleteNote = "Android didn't delete the file."
+        } catch (e: SecurityException) {
+            if (android.os.Build.VERSION.SDK_INT >= 29 && e is android.app.RecoverableSecurityException)
+                allow.launch(IntentSenderRequest.Builder(e.userAction.actionIntent.intentSender).build())
+            else deleteNote = "Android didn't allow deleting this file."
+        }
+    }
     Column(
         Modifier.fillMaxWidth()
             .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
@@ -158,5 +187,23 @@ private fun SheetBody(nav: Nav, t: Track, close: () -> Unit) {
                 Chip("End of song", SleepTimer.endOfSong) { SleepTimer.setEndOfSong(); close() }
             }
         }
+
+        // Delete the file itself, after a second tap (Android then asks once more).
+        if (!askDelete) {
+            Row(Modifier.clip(RoundedCornerShape(10.dp)).clickable { askDelete = true; deleteNote = "" }.padding(vertical = 4.dp, horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Ico(I.Trash, C.Limit, 18.dp)
+                Spacer(Modifier.width(8.dp))
+                Text("Delete from phone", style = body(14.sp, FontWeight.SemiBold, C.Limit))
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Delete this song's file from the phone? It leaves every app, not just this one, and can't be undone.", style = body(13.sp, color = C.TextHi))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Chip("Delete permanently", false) { delete() }
+                    Chip("Keep it", false) { askDelete = false }
+                }
+            }
+        }
+        if (deleteNote.isNotBlank()) Text(deleteNote, style = body(13.sp, color = C.Limit))
     }
 }

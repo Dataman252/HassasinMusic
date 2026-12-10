@@ -125,7 +125,10 @@ object Playback {
         appContext = context.applicationContext
         // .dff and .dsf are read by the app's own DSD reader; everything else by Media3's.
         val extractors = androidx.media3.extractor.ExtractorsFactory {
-            arrayOf<androidx.media3.extractor.Extractor>(DsdExtractor()) + androidx.media3.extractor.DefaultExtractorsFactory().createExtractors()
+            // FLAC: the app's CheckedFlacExtractor (Media3's, plus a CRC-16 check of each frame) instead of Media3's,
+            // which can cut a frame at audio bytes that look like a frame header and stall the song there.
+            arrayOf<androidx.media3.extractor.Extractor>(DsdExtractor(), androidx.media3.extractor.flac.CheckedFlacExtractor()) +
+                androidx.media3.extractor.DefaultExtractorsFactory().createExtractors().filter { it !is androidx.media3.extractor.flac.FlacExtractor }
         }
         player = ExoPlayer.Builder(appContext, MusicRenderersFactory(appContext))
             .setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(appContext, extractors))
@@ -240,6 +243,15 @@ object Playback {
         if (i !in queue.indices || i == player.currentMediaItemIndex) return
         queue = queue.toMutableList().apply { removeAt(i) }
         player.removeMediaItem(i)
+        publish()
+    }
+
+    /** A song was deleted from the phone: every copy of it leaves the queue (the current one moves on). */
+    fun forget(id: Long) {
+        val hits = queue.indices.filter { queue[it].id == id }
+        if (hits.isEmpty()) return
+        queue = queue.filterNot { it.id == id }
+        hits.asReversed().forEach { player.removeMediaItem(it) }
         publish()
     }
 

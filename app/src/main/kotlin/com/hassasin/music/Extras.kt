@@ -130,6 +130,10 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.15.3" to listOf(
+            "Fixed: some FLAC songs stopped by themselves at the same spot every time (for example at 1:35). The FLAC reader mistook a few bytes inside the music for the start of a new frame and cut the frame short; it now checks each frame's checksum before splitting",
+            "Delete from phone: the song's ⋯ sheet can delete the file itself (asks twice, then Android asks once more)",
+        ),
         "0.15.2" to listOf(
             "USB DAC and USB DAC via Android are greyed out until a USB DAC is plugged in",
             "Hi-Res Direct: a song that started while the direct output was still busy no longer stays on Android's mixer (amber in the chain and quieter); the app waits a moment and gets the direct output",
