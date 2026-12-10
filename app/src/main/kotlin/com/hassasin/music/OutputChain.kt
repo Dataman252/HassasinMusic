@@ -196,15 +196,26 @@ fun OutputChainCard() {
     val path by AudioPathInfo.path.collectAsState()
     var cpu by remember { mutableStateOf<Double?>(null) }
     var ma by remember { mutableStateOf<Int?>(null) }
-    LaunchedEffect(Unit) { OutputChain.cpuPercent(); while (true) { delay(2000); cpu = OutputChain.cpuPercent(); ma = OutputChain.batteryMa(context) } }
+    var chargeW by remember { mutableStateOf<Double?>(null) }
+    var showCharging by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        OutputChain.cpuPercent()
+        while (true) {
+            delay(2000); cpu = OutputChain.cpuPercent(); ma = OutputChain.batteryMa(context)
+            chargeW = runCatching { ChargeInfo.read(context)?.takeIf { it.charging }?.watts }.getOrNull()
+        }
+    }
+    if (showCharging) ChargingDialog { showCharging = false }
     val steps = remember(st, s, path, FlacOffloadSink.active) { OutputChain.steps(context, st, s) }
     if (steps.isEmpty()) return
     Column(Modifier.fillMaxWidth().raised().padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("OUTPUT CHAIN", style = eyebrow(), modifier = Modifier.weight(1f))
+            // Tap: live charging and battery details.
             Text(
-                listOfNotNull(cpu?.let { "CPU %.1f%%".format(it) }, ma?.let { "$it mA" }).joinToString(" · "),
+                listOfNotNull(cpu?.let { "CPU %.1f%%".format(it) }, ma?.let { "$it mA" }, chargeW?.let { "⚡ %.1f W".format(it) }).joinToString(" · ") + "  ›",
                 style = mono(11.sp, color = C.TextMid),
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { showCharging = true }.padding(horizontal = 6.dp, vertical = 4.dp),
             )
         }
         Spacer(Modifier.height(10.dp))

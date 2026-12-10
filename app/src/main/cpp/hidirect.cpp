@@ -100,13 +100,16 @@ void* sym(const Lib& l, const char* name) {
     return nullptr;
 }
 
-// ---- The private interface (Android 13+ shape; Android 17 adds the log session id).
+// ---- The private interface (Android 12: C callback; 13+: callback object; Android 17 adds the log session id).
 // android::AudioTrack::set(audio_stream_type_t, unsigned int, audio_format_t, audio_channel_mask_t, size_t,
 //   audio_output_flags_t, wp<IAudioTrackCallback> const&, int, sp<IMemory> const&, bool, audio_session_t,
 //   transfer_type, audio_offload_info_t const*, AttributionSourceState const&, audio_attributes_t const*, bool,
 //   float, audio_port_handle_t[, std::string const& logSessionId])
 const char* SET_17 = "_ZN7android10AudioTrack3setE19audio_stream_type_tj14audio_format_t20audio_channel_mask_tm20audio_output_flags_tRKNS_2wpINS0_19IAudioTrackCallbackEEEiRKNS_2spINS_7IMemoryEEEb15audio_session_tNS0_13transfer_typeEPK20audio_offload_info_tRKNS_7content22AttributionSourceStateEPK18audio_attributes_tbfiRKNSt3__112basic_stringIcNSR_11char_traitsIcEENSR_9allocatorIcEEEE";
 const char* SET_13 = "_ZN7android10AudioTrack3setE19audio_stream_type_tj14audio_format_t20audio_channel_mask_tm20audio_output_flags_tRKNS_2wpINS0_19IAudioTrackCallbackEEEiRKNS_2spINS_7IMemoryEEEb15audio_session_tNS0_13transfer_typeEPK20audio_offload_info_tRKNS_7content22AttributionSourceStateEPK18audio_attributes_tbfi";
+
+// Android 12 / 12L: a plain C callback (callback_t cbf, void* user) where 13+ take wp<IAudioTrackCallback>.
+const char* SET_12 = "_ZN7android10AudioTrack3setE19audio_stream_type_tj14audio_format_t20audio_channel_mask_tm20audio_output_flags_tPFviPvS5_ES5_iRKNS_2spINS_7IMemoryEEEb15audio_session_tNS0_13transfer_typeEPK20audio_offload_info_tRKNS_7content22AttributionSourceStateEPK18audio_attributes_tbfi";
 
 typedef void (*CtorFn)(void* self, const void* attributionSource);
 typedef int (*Set17Fn)(void* self, int stream, uint32_t rate, uint32_t format, uint32_t channelMask, size_t frameCount, uint32_t flags,
@@ -115,6 +118,10 @@ typedef int (*Set17Fn)(void* self, int stream, uint32_t rate, uint32_t format, u
                        float maxRequiredSpeed, int selectedDeviceId, const void* logSessionId);
 typedef int (*Set13Fn)(void* self, int stream, uint32_t rate, uint32_t format, uint32_t channelMask, size_t frameCount, uint32_t flags,
                        const void* callbackWp, int32_t notificationFrames, const void* sharedBufferSp, bool threadCanCallJava, int session,
+                       int transferType, const void* offloadInfo, const void* attributionSource, const void* attributes, bool doNotReconnect,
+                       float maxRequiredSpeed, int selectedDeviceId);
+typedef int (*Set12Fn)(void* self, int stream, uint32_t rate, uint32_t format, uint32_t channelMask, size_t frameCount, uint32_t flags,
+                       void* cbf, void* user, int32_t notificationFrames, const void* sharedBufferSp, bool threadCanCallJava, int session,
                        int transferType, const void* offloadInfo, const void* attributionSource, const void* attributes, bool doNotReconnect,
                        float maxRequiredSpeed, int selectedDeviceId);
 typedef int (*StatusFn)(void* self);
@@ -127,7 +134,7 @@ typedef void (*RefFn)(const void* self, const void* id);
 
 struct Api {
     bool ready = false;
-    int variant = 0; // 17 or 13
+    int variant = 0; // 17, 13 or 12
     Lib ac, ut;
     CtorFn ctor = nullptr;
     void* set = nullptr;
@@ -150,6 +157,7 @@ bool resolve() {
     api.ctor = reinterpret_cast<CtorFn>(sym(api.ac, "_ZN7android10AudioTrackC1ERKNS_7content22AttributionSourceStateE"));
     if ((api.set = sym(api.ac, SET_17))) api.variant = 17;
     else if ((api.set = sym(api.ac, SET_13))) api.variant = 13;
+    else if ((api.set = sym(api.ac, SET_12))) api.variant = 12;
     api.start = reinterpret_cast<StatusFn>(sym(api.ac, "_ZN7android10AudioTrack5startEv"));
     api.stop = reinterpret_cast<VoidFn>(sym(api.ac, "_ZN7android10AudioTrack4stopEv"));
     api.pause = reinterpret_cast<VoidFn>(sym(api.ac, "_ZN7android10AudioTrack5pauseEv"));
@@ -225,6 +233,10 @@ Track* openTrack(uint32_t rate, size_t frameCount) {
         status = reinterpret_cast<Set17Fn>(api.set)(mem, AUDIO_STREAM_MUSIC, rate, AUDIO_FORMAT_PCM_32_BIT, AUDIO_CHANNEL_OUT_STEREO, frameCount,
                                                    AUDIO_OUTPUT_FLAG_DIRECT, wpNull, 0, &spNull, false, 0, TRANSFER_SYNC, nullptr, attribution,
                                                    nullptr, false, 1.0f, 0, emptyString);
+    } else if (api.variant == 12) {
+        status = reinterpret_cast<Set12Fn>(api.set)(mem, AUDIO_STREAM_MUSIC, rate, AUDIO_FORMAT_PCM_32_BIT, AUDIO_CHANNEL_OUT_STEREO, frameCount,
+                                                   AUDIO_OUTPUT_FLAG_DIRECT, nullptr, nullptr, 0, &spNull, false, 0, TRANSFER_SYNC, nullptr,
+                                                   attribution, nullptr, false, 1.0f, 0);
     } else {
         status = reinterpret_cast<Set13Fn>(api.set)(mem, AUDIO_STREAM_MUSIC, rate, AUDIO_FORMAT_PCM_32_BIT, AUDIO_CHANNEL_OUT_STEREO, frameCount,
                                                    AUDIO_OUTPUT_FLAG_DIRECT, wpNull, 0, &spNull, false, 0, TRANSFER_SYNC, nullptr, attribution,

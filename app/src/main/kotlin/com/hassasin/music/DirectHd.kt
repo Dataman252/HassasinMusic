@@ -13,7 +13,7 @@ import java.io.File
 /** The native Direct HD driver (cpp/hidirect.cpp): Android's private AudioTrack with the DIRECT flag. */
 object DirectHdNative {
     val loaded: Boolean = runCatching { System.loadLibrary("usbaudio"); true }.getOrDefault(false)
-    /** 17 or 13: the AudioTrack interface found on this phone; 0: not usable. Reads memory only, calls nothing. */
+    /** 17, 13 or 12: the AudioTrack interface found on this phone; 0: not usable. Reads memory only, calls nothing. */
     @JvmStatic external fun variant(): Int
     /** Why the driver cannot run on this phone ("" when it can). */
     @JvmStatic external fun whyNot(): String

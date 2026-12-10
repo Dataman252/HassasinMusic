@@ -130,6 +130,10 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.15" to listOf(
+            "Hi-Res Direct's Direct HD driver now also works on Android 12 and 12L (Poco X3 and other phones on Android 12)",
+            "Tap the CPU / battery figures on the Output tab for live charging and battery details: watts going in, the charger's rating, whether it charges at full speed (and why not), capacity, cycles and temperature",
+        ),
         "0.14.7" to listOf(
             "Flow is now the default look (Settings > Look to change it)",
             "Switching to USB DAC via Android keeps playing, whatever you do with Android's 'which app should use this DAC' question",
