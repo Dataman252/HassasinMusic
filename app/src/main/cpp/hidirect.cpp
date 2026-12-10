@@ -218,47 +218,68 @@ struct Track {
     bool direct = false;
 };
 
-/** Reads memory that may not be mapped without crashing (the kernel answers EFAULT instead). */
+/** Reads memory that may not be mapped without crashing: the kernel answers EFAULT instead. */
 bool safeRead(uintptr_t addr, void* out, size_t n) {
     if (addr < 4096) return false;
     struct iovec local{out, n}, remote{reinterpret_cast<void*>(addr), n};
-    return process_vm_readv(getpid(), &local, 1, &remote, 1, 0) == static_cast<ssize_t>(n);
+    if (process_vm_readv(getpid(), &local, 1, &remote, 1, 0) == static_cast<ssize_t>(n)) return true;
+    // Where that call is not allowed: a pipe write of the memory fails with EFAULT instead of crashing.
+    static int fds[2] = {-1, -1};
+    if (fds[0] < 0 && pipe(fds) != 0) return false;
+    if (write(fds[1], reinterpret_cast<void*>(addr), n) != static_cast<ssize_t>(n)) return false;
+    return read(fds[0], out, n) == static_cast<ssize_t>(n);
 }
 
 /**
- * A fresh RefBase: [vtable][mRefs], where mRefs is its counters object {int32 strong, int32 weak, RefBase* base, ...}
- * with strong still at INITIAL_STRONG_VALUE and base pointing back at it. That back-pointer can only match the real one.
+ * A RefBase: [vtable][mRefs], where mRefs is its counters object {int32 strong, int32 weak, RefBase* base, ...} whose
+ * base points back at it. That back-pointer can only match the real one. Strong is INITIAL_STRONG_VALUE when fresh
+ * (or a small count if the phone maker's code already holds the object).
  */
-bool isFreshRefBase(uint8_t* rb) {
+bool isRefBase(uint8_t* rb, int32_t* strongOut = nullptr) {
     uintptr_t refs = *reinterpret_cast<uintptr_t*>(rb + sizeof(void*));
-    if (refs == 0 || (refs & 7) != 0) return false;
+    if (refs < 4096 || (refs & 7) != 0) return false;
     struct { int32_t strong, weak; uintptr_t base; } w{};
     if (!safeRead(refs, &w, sizeof(w))) return false;
-    return w.strong == 0x10000000 && w.base == reinterpret_cast<uintptr_t>(rb);
+    if (strongOut) *strongOut = w.strong;
+    return w.base == reinterpret_cast<uintptr_t>(rb) && (w.strong == 0x10000000 || (w.strong > 0 && w.strong < 16));
 }
 
 const char* gLayoutWhy = "";
+bool gDetailLogged = false;
 
 /** The RefBase sub-object: AudioTrack derives from it virtually, so its place is in the vtable (Itanium ABI). */
 void* refBaseOf(void* obj) {
     auto* base = static_cast<uint8_t*>(obj);
     auto vptr = *reinterpret_cast<intptr_t**>(obj);
-    if (!vptr || reinterpret_cast<uintptr_t>(vptr) < api.ac.lo || reinterpret_cast<uintptr_t>(vptr) >= api.ac.hi) gLayoutWhy = "vtable outside libaudioclient";
+    intptr_t off = 0;
+    bool vtIn = vptr && reinterpret_cast<uintptr_t>(vptr) >= api.ac.lo && reinterpret_cast<uintptr_t>(vptr) < api.ac.hi;
+    if (!vtIn) gLayoutWhy = "vtable outside libaudioclient";
     else {
-        intptr_t off = vptr[-3];
+        off = vptr[-3];
         if (off <= 0 || off >= static_cast<intptr_t>(OBJECT_BYTES) - 16) gLayoutWhy = "virtual base offset out of range";
-        else if (isFreshRefBase(base + off)) return base + off;
+        else if (isRefBase(base + off)) return base + off;
         else gLayoutWhy = "no RefBase at the virtual base offset";
     }
     // Phone makers (MIUI) change the class: find the RefBase by its counters pointing back at it. A virtual base sits
     // at the end of the object, so the last match is it.
     uint8_t* found = nullptr;
-    for (size_t off = sizeof(void*); off + 2 * sizeof(void*) <= OBJECT_BYTES; off += sizeof(void*)) {
-        uintptr_t v = *reinterpret_cast<uintptr_t*>(base + off);
-        if (v == 0) continue;
-        if (isFreshRefBase(base + off)) found = base + off;
+    int matches = 0;
+    for (size_t o = 0; o + 2 * sizeof(void*) <= OBJECT_BYTES; o += sizeof(void*)) {
+        if (*reinterpret_cast<uintptr_t*>(base + o + sizeof(void*)) == 0) continue;
+        if (isRefBase(base + o)) { found = base + o; matches++; }
     }
-    if (found) LOGI("RefBase found by scan at +%zu (%s)", static_cast<size_t>(found - base), gLayoutWhy);
+    if (found) LOGI("RefBase found by scan at +%zu (%d match, %s)", static_cast<size_t>(found - base), matches, gLayoutWhy);
+    else if (!gDetailLogged) {
+        // For the report: what the vtable said, and whether safe reads work at all here.
+        gDetailLogged = true;
+        int probe = 42, got = 0;
+        bool readsOk = safeRead(reinterpret_cast<uintptr_t>(&probe), &got, sizeof(got)) && got == 42;
+        size_t used = 0;
+        for (size_t o = 0; o < OBJECT_BYTES; o += sizeof(void*)) if (*reinterpret_cast<uintptr_t*>(base + o)) used = o + sizeof(void*);
+        LOGW("layout detail: vtable %s, vt[-2]=%ld vt[-3]=%ld vt[-4]=%ld vt[-5]=%ld, object uses %zu bytes, safe reads %s",
+             vtIn ? "in lib" : "outside", vtIn ? static_cast<long>(vptr[-2]) : 0L, static_cast<long>(off),
+             vtIn ? static_cast<long>(vptr[-4]) : 0L, vtIn ? static_cast<long>(vptr[-5]) : 0L, used, readsOk ? "work" : "FAIL");
+    }
     return found;
 }
 

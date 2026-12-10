@@ -184,8 +184,8 @@ object OutputChain {
             // The driver's own log lines (this app's only): which way of asking Android gave what.
             runCatching {
                 val p = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-v", "brief", "-t", "400", "DirectHD:I", "*:S"))
-                p.inputStream.bufferedReader().readLines().filter { it.contains("DirectHD") }.takeLast(14)
-            }.getOrNull()?.forEach { sb.appendLine("  log: ${it.substringAfter("): ").take(140)}") }
+                p.inputStream.bufferedReader().readLines().filter { it.contains("DirectHD") }.map { it.substringAfter("): ") }.distinct().takeLast(14)
+            }.getOrNull()?.forEach { sb.appendLine("  log: ${it.take(240)}") }
             sb.appendLine("  MIUI: ${runCatching { Class.forName("android.os.SystemProperties").getMethod("get", String::class.java).invoke(null, "ro.miui.ui.version.name") as String }.getOrDefault("").ifBlank { "no" }}")
             if (v == 0 || Build.VERSION.SDK_INT < 33) runCatching { DirectHdNative.shapes() }.getOrNull()?.lines()?.forEach { sb.appendLine("  $it") }
         }
