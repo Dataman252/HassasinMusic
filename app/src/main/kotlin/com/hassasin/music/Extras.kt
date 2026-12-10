@@ -130,6 +130,10 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.15.2" to listOf(
+            "USB DAC and USB DAC via Android are greyed out until a USB DAC is plugged in",
+            "Hi-Res Direct: a song that started while the direct output was still busy no longer stays on Android's mixer (amber in the chain and quieter); the app waits a moment and gets the direct output",
+        ),
         "0.15.1" to listOf("Battery panel shows more: battery type, average current, charging mode (normal, adaptive, battery protection), the phone's heat level, battery saver, charger warnings, reverse wireless charging and the phone's own estimate where it shares one"),
         "0.15" to listOf(
             "Hi-Res Direct's Direct HD driver now also works on Android 12 and 12L (Poco X3 and other phones on Android 12)",

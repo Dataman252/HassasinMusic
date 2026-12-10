@@ -48,6 +48,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -631,12 +632,16 @@ private fun LockScreenRow(on: Boolean) {
 @Composable
 private fun OutputChoice(m: OutputMode, on: Boolean, onPick: () -> Unit) {
     val shape = RoundedCornerShape(20.dp)
+    val st by Playback.state.collectAsState()
+    // The USB outputs need a DAC plugged in: without one they are greyed out and cannot be picked.
+    val noDac = m.key in setOf("usb", "usb_android") && !st.dacPresent
     Row(
         Modifier.fillMaxWidth()
-            .then(if (on) Modifier.amberSelected(shape) else Modifier.raised(shape, 6.dp))
-            .clip(shape).clickable(onClick = onPick)
+            .then(if (on && !noDac) Modifier.amberSelected(shape) else Modifier.raised(shape, 6.dp))
+            .clip(shape).then(if (noDac) Modifier else Modifier.clickable(onClick = onPick))
+            .alpha(if (noDac) 0.45f else 1f)
             .padding(14.dp)
-            .semantics { contentDescription = "${m.title}${if (on) ", selected" else ""}" },
+            .semantics { contentDescription = "${m.title}${if (on) ", selected" else ""}${if (noDac) ", not available: no USB DAC plugged in" else ""}" },
         verticalAlignment = Alignment.Top,
     ) {
         Box(Modifier.padding(top = 2.dp).size(20.dp).clip(RoundedCornerShape(10.dp)).background(if (on) C.Amber else Color.White.copy(alpha = 0.10f)), contentAlignment = Alignment.Center) {
@@ -647,8 +652,8 @@ private fun OutputChoice(m: OutputMode, on: Boolean, onPick: () -> Unit) {
             Text(m.title, style = body(15.sp, FontWeight.Bold, if (on) C.AmberText else C.TextHi))
             Text(m.line, style = body(12.sp, color = C.TextMid).copy(lineHeight = 17.sp))
             val ctx = LocalContext.current
-            val st by Playback.state.collectAsState()
-            val here = remember(m.key, st.usb, st.dacPresent, st.dacAllowed, AndroidDirectSession.knownVersion) { Outputs.onThisPhone(ctx, m.key, st) }
+            val here = if (noDac) (if (on) "No USB DAC plugged in: playing on the phone until one is" else "Plug in a USB DAC to use this")
+                else remember(m.key, st.usb, st.dacPresent, st.dacAllowed, AndroidDirectSession.knownVersion) { Outputs.onThisPhone(ctx, m.key, st) }
             if (here.isNotBlank()) Text(here, style = body(12.sp, FontWeight.SemiBold, if (on) C.AmberText else C.TextHi.copy(alpha = 0.8f)).copy(lineHeight = 17.sp))
             androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 (m.tags + if (!m.effects) listOf("No app effects") else emptyList()).forEach { tag ->

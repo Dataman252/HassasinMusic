@@ -161,8 +161,20 @@ class NativeDirectSession private constructor() : DirectOut {
 
     override fun startAt(hz: Int): Boolean {
         release()
-        val h = DirectHdNative.open(hz, hz / 2)   // half a second: the player starts once a quarter is waiting
+        var h = DirectHdNative.open(hz, hz / 2)   // half a second: the player starts once a quarter is waiting
         if (h == 0L) return false
+        // The direct output takes one stream: right after the last song's stream (or another app's) it can still be
+        // busy, and Android then mixes this one (amber in the chain, and quieter: the mixer applies the volume
+        // differently). Give it a moment and ask again, up to 3 times.
+        var tries = 0
+        while (!DirectHdNative.isDirect(h) && tries < 3) {
+            DirectHdNative.close(h)
+            SystemClock.sleep(300)
+            tries++
+            h = DirectHdNative.open(hz, hz / 2)
+            if (h == 0L) return false
+        }
+        if (tries > 0) android.util.Log.i("DirectHD", "$hz Hz: ${if (DirectHdNative.isDirect(h)) "direct" else "still mixed"} after $tries retr${if (tries == 1) "y" else "ies"}")
         handle = h
         outRate = hz
         written = 0; headBase = 0; lastHead = 0; wraps = 0
