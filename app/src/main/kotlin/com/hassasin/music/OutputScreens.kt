@@ -375,9 +375,9 @@ private data class SettingsSection(val key: String, val title: String, val about
 private val SECTIONS = listOf(
     SettingsSection("audio", "Sound quality", "Output, Hi-Res Direct, test my setup", I.HiRes, listOf("Sound quality", "Audiophile", "Output", "Hi-Res Direct", "USB DAC", "Bit-perfect", "Purity", "Pure mode", "Test my setup", "Best sound setup", "DAC test", "Direct Volume Control", "DVC", "Volume", "App resampler", "Resampling", "Upsampling", "Rates", "Resampler filter", "Minimum phase", "Dither", "Bit depth", "Headroom", "Limiter", "DSD", "Output chain", "Battery", "Test tones", "Left and right", "Polarity", "Frequency sweep", "Noise floor"), "SOUND"),
     SettingsSection("fx", "Equalizer & effects", "EQ, bass, earphone tuning, effects", I.Eq, listOf("Equalizer", "EQ", "Bass", "Tone", "Tuning", "Effects", "Earphones", "AutoEQ", "Earphone correction"), "SOUND", Route.Sound(0)),
-    SettingsSection("playback", "Playback", "Gapless, crossfade, ReplayGain", I.Play, listOf("Crossfade", "Gapless", "ReplayGain", "Loudness", "Resume with headphones", "Shortest song"), "SOUND"),
+    SettingsSection("playback", "Playback", "Gapless, crossfade, ReplayGain", I.Play, listOf("Crossfade", "Gapless", "ReplayGain", "Loudness", "Two-finger volume", "Volume twist", "Volume knob", "Resume with headphones", "Shortest song"), "SOUND"),
     SettingsSection("library", "Library", "Music folders, tab order, refresh", I.Folder, listOf("Library tabs", "Arrange tabs", "Tab order", "Music folders", "Hidden folders", "Read the library again", "Refresh", "Playlists"), "LIBRARY & LOOK"),
-    SettingsSection("look", "Look", "Theme, visualizer, seek bar, cover", I.Image, listOf("Look", "Glow", "Soft", "Flow", "Theme", "Visualizer", "Seek bar", "Cover on song change", "Cover animation", "Cover sharpness"), "LIBRARY & LOOK"),
+    SettingsSection("look", "Look", "Theme, visualizer, seek bar, cover", I.Image, listOf("Look", "Glow", "Soft", "Flow", "Theme", "Visualizer", "Seek bar", "Cover on song change", "Cover animation", "Cover sharpness", "Haptic strength", "Haptic feel", "Vibration", "Vibration intensity", "Haptics", "Beat vibration", "Bass vibration", "Beat sync"), "LIBRARY & LOOK"),
     SettingsSection("lyrics", "Lyrics & covers", "Find online, Hinglish, Wi-Fi only", I.Lyrics, listOf("Lyrics online", "Hinglish", "Album art online", "Covers from Apple", "Album pictures", "Fix covers", "Wi-Fi only"), "LIBRARY & LOOK"),
     SettingsSection("lock", "Lock screen & notification", "Lock player, buttons, widget", I.Phone, listOf("Lock screen player", "Notification player", "Second line", "Live lyrics", "Notification buttons", "Widget"), "LIBRARY & LOOK"),
     SettingsSection("about", "Help & about", "Tour, what's new, updates, support", I.Star, listOf("Take the tour", "Updates", "What's new", "Changelog", "Help improve", "Diagnostics", "Report", "Share the app", "Support the developer", "Credits"), "APP"),
@@ -481,6 +481,46 @@ fun SettingsPageScreen(nav: Nav, key: String) {
                             Text("Glow takes its light from each cover. Soft is matte and calm, with an indigo accent. Flow fills the screen with the cover and tints everything in its colour.", style = body(12.sp, color = C.TextMid))
                         }
                     }
+                    item {
+                        ChoiceRow("Haptic strength", listOf("off" to "Off", "light" to "Light", "medium" to "Medium", "strong" to "Strong", "max" to "Max"), if (!s.haptics) "off" else s.hapticStrength,
+                            "How hard you feel every tap, every row as you scroll, the seek bar and the volume knob. Pick one to feel it.") { k ->
+                            AppState.update { if (k == "off") it.copy(haptics = false) else it.copy(haptics = true, hapticStrength = k) }
+                        }
+                    }
+                    item {
+                        Column(Modifier.fillMaxWidth().raised().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Beat vibration", style = body(14.sp, FontWeight.Bold))
+                                    Text("Feel the kick and bass in your hand, in time with the music", style = body(12.sp, color = C.TextMid))
+                                }
+                                Toggle(s.beatVibe, "Beat vibration") { v -> AppState.update { it.copy(beatVibe = v) }; if (v) BeatHaptics.preview() }
+                            }
+                            if (s.beatVibe) {
+                                ParamSlider("Intensity", s.beatIntensity.toDouble(), 5.0..100.0, 5.0, { "${it.toInt()} %" }) { v -> val n = v.toInt(); if (n != AppState.settings.value.beatIntensity) { AppState.update { it.copy(beatIntensity = n) }; BeatHaptics.preview() } }
+                                Text("Feel", style = body(13.sp, FontWeight.Bold))
+                                @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    listOf("kick" to "Kick only", "all" to "Every beat").forEach { (k, label) -> Chip(label, s.beatMode == k) { AppState.update { it.copy(beatMode = k) } } }
+                                }
+                                Text("Length", style = body(13.sp, FontWeight.Bold))
+                                @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    listOf("short" to "Short", "medium" to "Medium", "long" to "Long").forEach { (k, label) -> Chip(label, s.beatPulse == k) { AppState.update { it.copy(beatPulse = k) }; BeatHaptics.preview() } }
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Sync ${if (s.beatSyncMs > 0) "+" else ""}${s.beatSyncMs} ms", style = body(13.sp, FontWeight.Bold))
+                                        Text("For Bluetooth: move the thumps later until they land with the kick", style = body(11.sp, color = C.TextMid))
+                                    }
+                                    RoundButton(I.Minus, "Thumps earlier", { AppState.update { it.copy(beatSyncMs = (it.beatSyncMs - 10).coerceAtLeast(-200)) } }, 36.dp)
+                                    Spacer(Modifier.width(8.dp))
+                                    RoundButton(I.Plus, "Thumps later", { AppState.update { it.copy(beatSyncMs = (it.beatSyncMs + 10).coerceAtMost(200)) } }, 36.dp)
+                                }
+                                Text("Not in Chip FLAC: there the sound is decoded on the phone's audio chip, where the app can't hear it. Uses some battery.", style = body(11.sp, color = C.TextLow))
+                            }
+                        }
+                    }
                     item { ChoiceRow("Visualizer", listOf("off" to "Off", "wave" to "Wave", "bars" to "Bars", "mirror" to "Mirror"), s.vizStyle) { k -> AppState.update { it.copy(vizStyle = k) } } }
                     item { ChoiceRow("Seek bar", SeekStyles.ALL, s.seekStyle, "Sits behind the play controls; tap or drag anywhere on it to move through the song.") { k -> AppState.update { it.copy(seekStyle = k) } } }
                     item { ChoiceRow("Cover on song change", listOf("slide" to "Slide", "fade" to "Fade", "zoom" to "Zoom", "flip" to "Page turn", "mask" to "Circle reveal", "wipe" to "Straight reveal"), s.coverAnim) { k -> AppState.update { it.copy(coverAnim = k) } } }
@@ -507,6 +547,7 @@ fun SettingsPageScreen(nav: Nav, key: String) {
                             Text("Plays songs (or whole albums) at the same loudness, from the ReplayGain values in their tags. Only turns down, never past a song's peak.", style = body(12.sp, color = C.TextMid))
                         }
                     }
+                    item { SettingRow("Two-finger volume twist", "On the player, put two fingers down and twist: clockwise is louder. A steel knob shows the exact volume", onClick = { val v = !(s.fiveFingerVolume); AppState.update { it.copy(fiveFingerVolume = v) } }) { Toggle(s.fiveFingerVolume, "Two-finger volume twist") { v -> AppState.update { it.copy(fiveFingerVolume = v) } } } }
                     item { SettingRow("Resume with headphones", "Start again when headphones or Bluetooth reconnect within 30 minutes of being unplugged", onClick = { val v = !(s.autoResume); AppState.update { it.copy(autoResume = v) } }) { Toggle(s.autoResume, "Resume with headphones") { v -> AppState.update { it.copy(autoResume = v) } } } }
                     item {
                         SettingRow("Shortest song", "Leave out files under ${s.minDurationSec} s (voice notes, ringtones)") {

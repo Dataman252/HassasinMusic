@@ -2,6 +2,7 @@ package com.hassasin.music
 
 import androidx.compose.ui.layout.onSizeChanged
 import android.Manifest
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.os.Build
@@ -179,6 +180,20 @@ class MainActivity : ComponentActivity() {
         Playback.onDacMaybeChanged()
     }
 
+    /** Two fingers twisted on the player turn the volume; the screen underneath gets a cancel and nothing more. */
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        val onPlayer = nav.stack.lastOrNull() == Route.Player
+        when (VolumeTwist.feed(ev, onPlayer)) {
+            VolumeTwist.Result.START -> {
+                val c = android.view.MotionEvent.obtain(ev); c.action = android.view.MotionEvent.ACTION_CANCEL
+                super.dispatchTouchEvent(c); c.recycle(); return true
+            }
+            VolumeTwist.Result.EAT -> return true
+            VolumeTwist.Result.PASS -> {}
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
     /** In USB Direct the phone's volume keys move the DAC's own volume, 1 dB per press. */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (UsbLive.active && UsbLive.kind == "usb" && (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)) {
@@ -215,7 +230,13 @@ class MainActivity : ComponentActivity() {
         }
         // Changing the look rebuilds every surface with the new colours.
         key(settings.theme) {
-            Box(Modifier.fillMaxSize().background(C.Ground)) {
+            // Haptics everywhere: every tap that goes through is felt, and every list has detents.
+            val rowPx = with(LocalDensity.current) { 56.dp.toPx() }
+            val hapticScroll = androidx.compose.runtime.remember(rowPx) { HapticScroll(rowPx) }
+            val baseIndication = androidx.compose.foundation.LocalIndication.current
+            val hapticIndication = androidx.compose.runtime.remember(baseIndication) { HapticIndication(baseIndication as? androidx.compose.foundation.IndicationNodeFactory) }
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.LocalIndication provides hapticIndication) {
+            Box(Modifier.fillMaxSize().background(C.Ground).nestedScroll(hapticScroll)) {
                 WindowInsetsTop = with(LocalDensity.current) { WindowInsets.statusBars.getTop(this).toFloat() }
                 if (!granted) PermissionScreen { askPermissions.launch(arrayOf(audioPermission)) }
                 else {
@@ -294,6 +315,7 @@ class MainActivity : ComponentActivity() {
                     WhatsNew(nav)
                     SelectionBar()
                     CoverBubbleLayer()
+                    VolumeKnobLayer()
                     AddToPlaylistDialog()
                     DeleteDialog()
                     SetupNudge(nav)
@@ -302,6 +324,7 @@ class MainActivity : ComponentActivity() {
                     VolumeHud(volumeShownAt)
                     DonatePrompt()
                 }
+            }
             }
         }
     }

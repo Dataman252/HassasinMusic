@@ -74,13 +74,19 @@ fun SeekZone(
     val phase = rememberInfiniteTransition(label = "seek").animateFloat(0f, (2 * PI).toFloat(), infiniteRepeatable(tween(1600, easing = LinearEasing)), label = "phase")
     Box(
         Modifier.fillMaxWidth().height(132.dp)
-            .pointerInput(Unit) { detectTapGestures { seek((it.x / size.width).coerceIn(0f, 1f)) } }
+            .pointerInput(Unit) { detectTapGestures { Haptics.click(0.55f); seek((it.x / size.width).coerceIn(0f, 1f)) } }
             .pointerInput(Unit) {
                 detectDragGestures(
-                    onDragStart = { drag = (it.x / size.width).coerceIn(0f, 1f) },
+                    onDragStart = { drag = (it.x / size.width).coerceIn(0f, 1f); Haptics.click(0.5f) },
                     onDragEnd = { drag?.let(seek); drag = null },
                     onDragCancel = { drag = null },
-                ) { change, _ -> drag = (change.position.x / size.width).coerceIn(0f, 1f) }
+                ) { change, _ ->
+                    val f = (change.position.x / size.width).coerceIn(0f, 1f)
+                    // A detent every 2 % of the song as you scrub, and a firm stop at either end.
+                    val before = drag
+                    if (before != null && (f * 50).toInt() != (before * 50).toInt()) { if (f <= 0f || f >= 1f) Haptics.limit() else Haptics.tick(0.45f, minGapMs = 14) }
+                    drag = f
+                }
             }
             .semantics { contentDescription = "Seek bar, ${fmtTime(positionMs)} of ${fmtTime(durationMs)}" },
     ) {

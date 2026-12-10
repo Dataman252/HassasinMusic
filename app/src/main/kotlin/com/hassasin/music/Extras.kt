@@ -130,6 +130,11 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.18.0" to listOf(
+            "Two-finger volume twist: on the player, put two fingers anywhere and twist. Clockwise is louder, anticlockwise quieter. A big steel knob follows your fingers smoothly, with a glow that grows with the volume and the exact number on top; it closes the moment you lift. It moves the same volume as the phone's keys (USB DAC, Direct Volume Control or Android's). Switch it off in Settings › Playback",
+            "Haptics everywhere: every tap is felt, every list has a detent per row (firm when you scroll slowly, a fine texture when fast, a soft bump at the end), the seek bar ticks as you scrub, and the volume knob clicks on every step with a double click at the top and bottom. Choose how strong it feels (Off, Light, Medium, Strong, Max) in Settings › Look › Haptic strength",
+            "Beat vibration: the phone thumps with the kick drum and the bass, in time with what you hear, harder on a hard hit. Set the intensity, the length (Short, Medium or Long), choose Kick only or Every beat (snares and claps too), and nudge the sync for Bluetooth. Settings › Look › Beat vibration (off until you switch it on)",
+        ),
         "0.17.1" to listOf(
             "Hold the cover on the player: the song becomes a bubble under your finger, with your recent playlists, New playlist, Play next and Change cover around it. Drag the song onto a playlist and let go, or let go and tap a bubble",
             "Settings: tap anywhere on a card to open it or switch it, not only the small button on the right",

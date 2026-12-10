@@ -403,6 +403,7 @@ class UsbAudioSink(
 
     override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
         if (dopMuted) { buffer.position(buffer.limit()); return true }
+        BeatHaptics.feed(buffer, androidFormat, presentationTimeUs)
         if (!usb) { peekForViz(buffer, presentationTimeUs); return super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount) }
         if (!drainPending()) return false
         if (startMediaUs == C.TIME_UNSET) startMediaUs = presentationTimeUs
@@ -469,6 +470,12 @@ class UsbAudioSink(
     }
 
     override fun getCurrentPositionUs(sourceEnded: Boolean): Long {
+        val p = positionUs(sourceEnded)
+        if (p != AudioSink.CURRENT_POSITION_NOT_SET) BeatHaptics.clock(p)
+        return p
+    }
+
+    private fun positionUs(sourceEnded: Boolean): Long {
         if (!usb) return super.getCurrentPositionUs(sourceEnded)
         val s = session ?: return AudioSink.CURRENT_POSITION_NOT_SET
         if (startMediaUs == C.TIME_UNSET || rate == 0) return AudioSink.CURRENT_POSITION_NOT_SET
@@ -493,6 +500,7 @@ class UsbAudioSink(
     }
 
     override fun flush() {
+        BeatHaptics.flush()
         if (!usb) return super.flush()
         primed = false
         session?.setPaused(true)

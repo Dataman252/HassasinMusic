@@ -51,6 +51,19 @@ data class AppSettings(
     val keepPitch: Boolean = true,
     /** Start again when headphones reconnect after being unplugged. */
     val autoResume: Boolean = true,
+    val fiveFingerVolume: Boolean = true,
+    val haptics: Boolean = true,
+    /** light, medium, strong or max. */
+    val hapticStrength: String = "medium",
+    /** Beat vibration: thumps with the kick and bass. */
+    val beatVibe: Boolean = false,
+    val beatIntensity: Int = 60,
+    /** kick (kick drum and bass) or all (also snares and claps). */
+    val beatMode: String = "kick",
+    /** Moves the thumps later (+) or earlier (−), for Bluetooth. */
+    val beatSyncMs: Int = 0,
+    /** short (the original thump), medium or long: the same smooth fade, stretched. */
+    val beatPulse: String = "short",
     /** Anonymous reports: 0 = not asked yet, 1 = allowed, 2 = declined. */
     val helpImprove: Int = 0,
     /** Convert songs to the phone's mixer rate in the app (high-quality sinc) instead of Android's resampler. */

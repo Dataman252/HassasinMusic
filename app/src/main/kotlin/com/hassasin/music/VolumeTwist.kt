@@ -1,0 +1,320 @@
+package com.hassasin.music
+
+import android.content.Context
+import android.media.AudioManager
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.view.View
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+/**
+ * Two-finger twist: two fingers anywhere on the player, turned clockwise, raise the volume; anticlockwise
+ * lowers it. It moves the same volume the phone's keys move: the USB DAC's own volume, the app's volume
+ * (Direct Volume Control), or Android's media volume. The touches are taken away from the screen underneath
+ * as soon as the second finger lands, so nothing else (swipes, cover hold) reacts to them. The volume is read
+ * once when the twist starts and kept here, so drawing never waits on Android's audio service.
+ */
+object VolumeTwist {
+    const val FINGERS = 2
+
+    var shown by mutableStateOf(false); private set
+    var active by mutableStateOf(false); private set
+    /** The step and the number of steps, kept while twisting. */
+    var cur by mutableIntStateOf(0); private set
+    var max by mutableIntStateOf(15); private set
+    /** How far the fingers are towards the next step (−1..1), so the knob follows them smoothly. Read only while drawing. */
+    var frac by mutableFloatStateOf(0f); private set
+
+    private val last = HashMap<Int, Float>()
+    private var acc = 0f
+    private var atLimit = false
+    /** After the twist ends with a finger still down, the rest of that touch is swallowed. */
+    private var swallow = false
+    /** Like a launcher's rotate gesture: two fingers down shows nothing until they have really twisted this far. */
+    private const val RECOGNISE_DEG = 7f
+    private var recognised = false
+    private val audioWorker = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "twist-volume").apply { isDaemon = true } }
+
+    enum class Result { PASS, START, EAT }
+
+    fun enabled() = AppState.settings.value.fiveFingerVolume
+
+    private fun am(): AudioManager = AppState.appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+
+    private fun readSteps(): Int = when {
+        DacVolume.on() -> DacVolume.steps()
+        Dvc.on() -> Dvc.STEPS
+        else -> runCatching { am().getStreamMaxVolume(AudioManager.STREAM_MUSIC) }.getOrDefault(15).coerceAtLeast(1)
+    }
+
+    private fun readStep(): Int = when {
+        DacVolume.on() -> DacVolume.step()
+        Dvc.on() -> Dvc.step()
+        else -> runCatching { am().getStreamVolume(AudioManager.STREAM_MUSIC) }.getOrDefault(0)
+    }
+
+    private fun apply(s: Int) {
+        when {
+            DacVolume.on() -> DacVolume.setStep(s)
+            Dvc.on() -> Dvc.setStep(s)
+            else -> audioWorker.execute { runCatching { am().setStreamVolume(AudioManager.STREAM_MUSIC, s, 0) } }
+        }
+    }
+
+    /** The small line under the big number: which volume moves, and where it is. */
+    fun detail(): String = when {
+        DacVolume.on() -> "USB DAC · %.0f dB".format(AppState.settings.value.dacVolumeDb)
+        cur <= 0 -> "Muted"
+        Dvc.on() -> "step $cur / $max · %.0f dB".format(Dvc.db(cur))
+        else -> "step $cur / $max · Android volume"
+    }
+
+    fun percent(): Int = (cur * 100f / max).roundToInt().coerceIn(0, 100)
+
+    /** The knob's position for drawing: the step plus how far the fingers are towards the next one. */
+    fun level(): Float = ((cur + frac) / max).coerceIn(0f, 1f)
+
+    /** The whole range in about a third of a turn: 8° a step at most (Android's 15 steps), 2.5° at least (DAC dB). */
+    private fun degPerStep() = (150f / max).coerceIn(2.5f, 8f)
+
+    /**
+     * Fed every touch of the activity. [allowed] is true while the player is on screen.
+     * START: cancel the touches already given to the screen. EAT: swallow this event. PASS: hand it on.
+     */
+    fun feed(ev: MotionEvent, allowed: Boolean): Result {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) { swallow = false; if (active) end() }
+        if (swallow) {
+            if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) swallow = false
+            return Result.EAT
+        }
+        if (!active) {
+            if (!allowed || !enabled() || ev.actionMasked != MotionEvent.ACTION_POINTER_DOWN || ev.pointerCount < FINGERS) return Result.PASS
+            max = readSteps(); cur = readStep().coerceIn(0, max)
+            acc = 0f; frac = 0f; atLimit = false
+            remember(ev, -1)
+            active = true; recognised = false
+            return Result.START
+        }
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_MOVE -> turn(ev)
+            MotionEvent.ACTION_POINTER_DOWN -> remember(ev, -1)
+            MotionEvent.ACTION_POINTER_UP ->
+                if (ev.pointerCount - 1 < FINGERS) { end(); swallow = true } else remember(ev, ev.actionIndex)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> end()
+        }
+        return Result.EAT
+    }
+
+    /** Lifting the fingers closes the knob at once. */
+    private fun end() {
+        active = false; shown = false; recognised = false
+        last.clear(); acc = 0f; frac = 0f
+    }
+
+    private fun centre(ev: MotionEvent, skip: Int): Offset {
+        var x = 0f; var y = 0f; var n = 0
+        for (i in 0 until ev.pointerCount) if (i != skip) { x += ev.getX(i); y += ev.getY(i); n++ }
+        return if (n == 0) Offset.Zero else Offset(x / n, y / n)
+    }
+
+    private fun remember(ev: MotionEvent, skip: Int) {
+        last.clear()
+        val c = centre(ev, skip)
+        for (i in 0 until ev.pointerCount) if (i != skip) last[ev.getPointerId(i)] = atan2(ev.getY(i) - c.y, ev.getX(i) - c.x)
+    }
+
+    private fun turn(ev: MotionEvent) {
+        val c = centre(ev, -1)
+        // Each finger's turn around the middle of the fingers, weighted by its distance from it.
+        var sum = 0f; var weight = 0f
+        for (i in 0 until ev.pointerCount) {
+            val id = ev.getPointerId(i)
+            val dx = ev.getX(i) - c.x; val dy = ev.getY(i) - c.y
+            val a = atan2(dy, dx)
+            val r = kotlin.math.sqrt(dx * dx + dy * dy)
+            last[id]?.let { p ->
+                var d = a - p
+                if (d > Math.PI) d -= (2 * Math.PI).toFloat()
+                if (d < -Math.PI) d += (2 * Math.PI).toFloat()
+                sum += d * r; weight += r
+            }
+            last[id] = a
+        }
+        if (weight < 1f) return
+        acc += Math.toDegrees((sum / weight).toDouble()).toFloat() // screen y points down, so positive = clockwise
+        if (!recognised) {
+            if (kotlin.math.abs(acc) < RECOGNISE_DEG) return
+            // Twist recognised: the knob appears and the turn so far already counts, so it answers at once.
+            recognised = true; shown = true
+            Haptics.click(0.8f)
+        }
+        val per = degPerStep()
+        var moved = 0
+        while (acc >= per) { acc -= per; moved++ }
+        while (acc <= -per) { acc += per; moved-- }
+        if (moved != 0) {
+            val target = (cur + moved).coerceIn(0, max)
+            if (target != cur) {
+                cur = target; apply(target); atLimit = false
+                if (target == 0 || target == max) { Haptics.limit(); atLimit = true }
+                else Haptics.tick(0.55f + 0.45f * target / max)
+            } else if (!atLimit) { Haptics.limit(); atLimit = true }
+        }
+        if ((cur == max && acc > 0) || (cur == 0 && acc < 0)) acc = 0f // no turning past the ends
+        frac = acc / per
+    }
+}
+
+private val Steel = listOf(
+    Color(0xFFD9DDE3), Color(0xFF8A9099), Color(0xFFF4F6F8), Color(0xFF6F757D), Color(0xFFCFD4DA),
+    Color(0xFF7D838B), Color(0xFFEEF1F4), Color(0xFF8A9099), Color(0xFFD9DDE3),
+)
+private val Knurl = List(121) { if (it % 2 == 0) Color(0xFF9BA1AA) else Color(0xFF4A4F57) }
+
+/** The steel knob that appears while two fingers twist; drawn above every screen, in every look. */
+@Composable
+fun VolumeKnobLayer() {
+    val accent = C.Amber
+    AnimatedVisibility(VolumeTwist.shown, enter = fadeIn(tween(90)) + scaleIn(tween(160), initialScale = 0.92f), exit = fadeOut(tween(90))) {
+        Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0x8C05060C), Color(0xF205060C)), radius = 1400f))) {
+            Column(Modifier.fillMaxSize().statusBarsPadding().padding(top = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("VOLUME", style = mono(12.sp, FontWeight.Bold, C.TextMid).copy(letterSpacing = 3.sp))
+                // Recomposes only when the step changes; the knob below redraws on every finger move.
+                val pct = VolumeTwist.percent()
+                val v = VolumeTwist.cur.toFloat() / VolumeTwist.max
+                Text(
+                    "$pct",
+                    style = display(112.sp, FontWeight.Bold, Color(0xFFFFF3E0)).copy(
+                        shadow = androidx.compose.ui.graphics.Shadow(accent.copy(alpha = 0.18f + 0.72f * v), blurRadius = 8f + 70f * v),
+                        textAlign = TextAlign.Center,
+                    ),
+                    modifier = Modifier.semantics { contentDescription = "Volume $pct"; liveRegion = LiveRegionMode.Polite },
+                )
+                Text(VolumeTwist.detail(), style = mono(13.sp, FontWeight.Medium, C.TextHi.copy(alpha = 0.85f)))
+                Spacer(Modifier.height(26.dp))
+                Knob({ VolumeTwist.level() }, accent, C.AmberLight, Modifier.size(320.dp))
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.fillMaxWidth().padding(horizontal = 36.dp)) {
+                    Text("↺ QUIETER", style = mono(11.sp, FontWeight.Bold, C.TextLow), modifier = Modifier.weight(1f))
+                    Text("LOUDER ↻", style = mono(11.sp, FontWeight.Bold, C.TextLow))
+                }
+                Spacer(Modifier.height(18.dp))
+                Text("Twist with two fingers · lift to close", style = body(13.sp, color = C.TextMid))
+            }
+        }
+    }
+}
+
+@Composable
+private fun Knob(level: () -> Float, accent: Color, lit: Color, modifier: Modifier) {
+    Canvas(modifier) {
+        val v = level()
+        val c = center
+        val R = size.minDimension / 2f
+        val wellR = R * 0.69f
+        val capR = R * 0.62f
+        // Outer glow: grows and brightens with the volume.
+        val glowR = wellR + (0.06f + 0.32f * v) * R
+        drawCircle(
+            Brush.radialGradient(
+                0f to accent.copy(alpha = 0.10f + 0.65f * v), (wellR / glowR) to accent.copy(alpha = 0.10f + 0.65f * v),
+                1f to Color.Transparent, center = c, radius = glowR,
+            ),
+            radius = glowR, center = c,
+        )
+        // LED ring: 31 marks over 270°, lit up to the level.
+        val marks = 30
+        for (i in 0..marks) {
+            val deg = -135f + i * 270f / marks - 90f
+            val a = Math.toRadians(deg.toDouble())
+            val major = i % 5 == 0
+            val r1 = R * 0.97f; val r0 = r1 - (if (major) R * 0.12f else R * 0.08f)
+            val p0 = Offset(c.x + r0 * cos(a).toFloat(), c.y + r0 * sin(a).toFloat())
+            val p1 = Offset(c.x + r1 * cos(a).toFloat(), c.y + r1 * sin(a).toFloat())
+            val isLit = v > 0f && i <= (v * marks + 0.001f)
+            if (isLit) {
+                drawLine(accent.copy(alpha = 0.25f + 0.35f * v), p0, p1, strokeWidth = 9.dp.toPx(), cap = StrokeCap.Round)
+                drawLine(lit, p0, p1, strokeWidth = 3.5.dp.toPx(), cap = StrokeCap.Round)
+            } else {
+                drawLine(Color(0xFF1A1614), p0, p1, strokeWidth = 3.5.dp.toPx(), cap = StrokeCap.Round)
+            }
+        }
+        // Recessed well.
+        drawCircle(Brush.radialGradient(listOf(Color(0xFF0B0C12), Color(0xFF020205)), center = c.copy(y = c.y - wellR * 0.2f), radius = wellR * 1.2f), wellR, c)
+        drawCircle(Color.White.copy(alpha = 0.07f), wellR, c, style = Stroke(1.dp.toPx()))
+        // Drop shadow of the cap inside the well.
+        drawCircle(Brush.radialGradient(listOf(Color.Black.copy(alpha = 0.8f), Color.Transparent), center = c.copy(y = c.y + capR * 0.12f), radius = capR * 1.12f), capR * 1.12f, c.copy(y = c.y + capR * 0.12f))
+        // Steel cap, turned to the level.
+        rotate(-135f + 270f * v, c) {
+            drawCircle(Brush.sweepGradient(Knurl, c), capR, c)
+            val faceR = capR * 0.89f
+            drawCircle(Brush.sweepGradient(Steel, c), faceR, c)
+            drawCircle(Color.Black.copy(alpha = 0.25f), faceR, c, style = Stroke(2.dp.toPx()))
+            // Pointer notch.
+            val w = 6.dp.toPx(); val h = faceR * 0.3f
+            drawRoundRect(accent.copy(alpha = 0.3f + 0.4f * v), Offset(c.x - w, c.y - faceR + 6.dp.toPx() - w / 2), Size(w * 2, h + w), CornerRadius(w))
+            drawRoundRect(lit, Offset(c.x - w / 2, c.y - faceR + 6.dp.toPx()), Size(w, h), CornerRadius(w / 2))
+        }
+        // Light from the top-left stays still while the cap turns.
+        drawCircle(
+            Brush.radialGradient(listOf(Color.White.copy(alpha = 0.5f), Color.Transparent), center = Offset(c.x - capR * 0.3f, c.y - capR * 0.45f), radius = capR * 0.75f),
+            capR * 0.89f, c,
+        )
+        // Centre dimple.
+        val d = capR * 0.24f
+        drawCircle(Brush.radialGradient(listOf(Color(0xFF8D939B), Color(0xFFF1F3F6)), center = c.copy(y = c.y - d * 0.3f), radius = d * 1.3f), d, c)
+        drawCircle(Color.Black.copy(alpha = 0.3f), d, c, style = Stroke(1.5.dp.toPx()))
+    }
+}
