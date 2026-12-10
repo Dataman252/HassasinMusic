@@ -67,6 +67,17 @@ object ChargeInfo {
         val fullNowMah: Int?,        // what a full charge holds today (from the charge counter)
         val designMah: Int?,         // what it held when new (Android's power profile)
         val minutesToFull: Long?,
+        val technology: String? = null,
+        val avgMa: Int? = null,          // average current, as the battery reports it (smoother than now)
+        val chargeMode: String? = null,  // normal / adaptive / long life (stops near 80%) / paused for heat or cold
+        val heat: String? = null,        // the phone's own heat level (how much it is holding itself back)
+        val heatLevel: Int = 0,
+        val saver: Boolean = false,
+        val badCharger: Boolean = false,
+        val reverseWireless: Boolean = false,
+        val vendorEstimateMin: Int? = null,
+        val socDecimal: Int? = null,
+        val low: Boolean = false,
     ) {
         val watts: Double? get() = if (currentMa != null && voltageMv != null) abs(currentMa) * voltageMv / 1_000_000.0 else null
     }
@@ -113,6 +124,29 @@ object ChargeInfo {
         val nowMah = counter?.let { if (it > 100_000) it / 1000 else it }
         val fullMah = if (nowMah != null && level in 10..100) nowMah * 100 / level else null
         val toFull = if (charging && Build.VERSION.SDK_INT >= 28) bm.computeChargeTimeRemaining().takeIf { it > 0 }?.div(60_000) else null
+        val avg = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE).takeIf { it != Int.MIN_VALUE && it != 0 }
+            ?.let { val m = if (abs(it) > 20_000) it / 1000 else it; val a = abs(m); if (charging) a else -a }
+        // Android 14+: the battery's charging state (Health HAL BatteryChargingState).
+        val mode = when (i.getIntExtra("android.os.extra.CHARGING_STATUS", 0)) {
+            1 -> "Normal"
+            2 -> "Paused: the battery is too cold"
+            3 -> "Held back: the battery is too hot"
+            4 -> "Battery protection: stops around 80%"
+            5 -> "Adaptive: the phone paces charging to your routine"
+            else -> null
+        }
+        val pm = context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+        val thermal = if (Build.VERSION.SDK_INT >= 29) pm.currentThermalStatus else 0
+        val heat = when (thermal) {
+            0 -> "Normal"
+            1 -> "Light: a little warm, nothing held back yet"
+            2 -> "Moderate: the phone slows itself (and charging) to cool down"
+            3 -> "Severe: performance and charging cut back"
+            4 -> "Critical: heavily throttled"
+            5 -> "Emergency: features being turned off"
+            6 -> "About to shut down from heat"
+            else -> null
+        }
         return Now(
             charging, full, when (plugged) {
                 BatteryManager.BATTERY_PLUGGED_AC -> "Wall charger"
@@ -121,6 +155,17 @@ object ChargeInfo {
                 8 -> "Dock"
                 else -> "Battery"
             }, level, ma, mv, temp, health, cycles, chargerW, from, vendorSpeed, nowMah, fullMah, design(context), toFull,
+            technology = i.getStringExtra(BatteryManager.EXTRA_TECHNOLOGY)?.takeIf { it.isNotBlank() },
+            avgMa = avg,
+            chargeMode = mode,
+            heat = heat,
+            heatLevel = thermal,
+            saver = pm.isPowerSaveMode,
+            badCharger = i.getIntExtra("invalid_charger", 0) != 0,
+            reverseWireless = i.getIntExtra("reverse_wireless_chg_state", 0) != 0,
+            vendorEstimateMin = i.getIntExtra("estimated_time", 0).takeIf { it > 0 },
+            socDecimal = i.getIntExtra("soc_decimal", 0).takeIf { it in 1..99 },
+            low = i.getBooleanExtra(BatteryManager.EXTRA_BATTERY_LOW, false),
         )
     }
 
@@ -206,17 +251,23 @@ fun ChargingDialog(onClose: () -> Unit) {
             }
             Spacer(Modifier.height(8.dp))
             Text("CHARGING", style = eyebrow())
+            if (now.badCharger) Fact("⚠ Charger", "The phone says this charger or cable is not compatible: it may charge slowly or not at all")
+            if (now.reverseWireless) Fact("Reverse wireless", "On: the phone is charging another device")
             Fact("Power source", now.source)
+            now.chargeMode?.let { Fact("Charging mode", it) }
             if (now.charging || now.chargerW != null) {
                 Fact("Top speed possible", now.chargerW?.let { "%.0f W (charger rating, ${now.chargerFrom})".format(it) } ?: "Not shared by this phone")
                 Fact("Phone's own limit", "Not shared with apps by Android" + if (now.chargerW != null) "; the charger rating is the most it can reach" else "")
                 Fact("Protocol", "Not shared with apps by Android (PD, QC and makers' fast charging are agreed inside the phone)")
                 now.vendorSpeed?.let { Fact("Phone's speed level", "$it (the maker's own scale)") }
+                now.vendorEstimateMin?.let { Fact("Phone's estimate", if (it >= 60) "${it / 60} h ${it % 60} min" else "$it min") }
                 if (peakW > 0) Fact("Fastest seen now", "%.1f W".format(peakW))
                 now.minutesToFull?.let { Fact("Full in", if (it >= 60) "${it / 60} h ${it % 60} min" else "$it min") }
             }
             Spacer(Modifier.height(8.dp))
             Text("BATTERY", style = eyebrow())
+            Fact("Level", "${now.level}" + (now.socDecimal?.let { ".%02d".format(it).trimEnd('0') } ?: "") + "%" + if (now.low) " (low)" else "")
+            now.technology?.let { Fact("Type", it) }
             now.designMah?.let { Fact("Capacity (new)", "$it mAh") }
             now.fullNowMah?.let { f ->
                 Fact("Holds when full now", "about $f mAh" + (now.designMah?.let { d -> " (${(f * 100 / d).coerceAtMost(100)}% of new)" } ?: ""))
@@ -225,6 +276,9 @@ fun ChargingDialog(onClose: () -> Unit) {
             now.cycles?.let { Fact("Charge cycles", "$it") }
             now.tempC?.let { Fact("Temperature", "%.1f °C".format(it)) }
             Fact("Health", now.health)
+            now.avgMa?.let { Fact("Average current", "${abs(it)} mA ${if (it >= 0) "in" else "out"}") }
+            now.heat?.let { Fact("Phone heat level", it) }
+            Fact("Battery saver", if (now.saver) "On (the phone limits background work and speed)" else "Off")
             Spacer(Modifier.height(8.dp))
             Text("THIS APP", style = eyebrow())
             Fact("CPU", cpu?.let { "%.1f%% of one core".format(it) } ?: "…")
