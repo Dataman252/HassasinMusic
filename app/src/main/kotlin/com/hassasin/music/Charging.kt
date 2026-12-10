@@ -143,13 +143,16 @@ object ChargeInfo {
         val w = n.watts
         val rated = n.chargerW
         val reasons = buildList {
-            if (n.level >= 80) add("the battery is ${n.level}%: every phone slows down above about 80% to protect it")
+            if (n.level >= 80) add("the battery is ${n.level}%: every phone slows right down above about 80% to protect it")
+            else if (n.level >= 40) add("the battery is ${n.level}%: fast charging is fastest when the battery is low and eases off as it fills")
             if ((n.tempC ?: 0.0) >= 40) add("the battery is warm (${"%.0f".format(n.tempC)} °C): the phone slows charging to cool it")
             if (n.source == "USB port") add("it is plugged into a computer's USB port, which gives little power")
         }
         return when {
             w == null -> "Charging (this phone does not share the current)" to 1
-            rated != null && w >= rated * 0.6 -> "Yes: about ${"%.0f".format(w)} W of the charger's ${"%.0f".format(rated)} W" to 0
+            rated != null && w >= rated * 0.6 -> "Yes, full speed: about ${"%.0f".format(w)} W of the charger's ${"%.0f".format(rated)} W" to 0
+            rated != null -> "Not at full speed: about ${"%.0f".format(w)} W of the charger's ${"%.0f".format(rated)} W" +
+                (if (reasons.isNotEmpty()) ", because ${reasons.joinToString("; ")}" else ". Using the phone while it charges, a weaker cable or a warm phone slow it down") to 1
             w >= 15 -> "Fast charging: about ${"%.0f".format(w)} W" + (rated?.let { " (charger ${"%.0f".format(it)} W)" } ?: "") to 0
             reasons.isNotEmpty() -> "Slower now (${"%.0f".format(w)} W): ${reasons.joinToString("; ")}" to 1
             w >= 7.5 -> "Normal speed: about ${"%.0f".format(w)} W" + (rated?.let { " of the charger's ${"%.0f".format(it)} W" } ?: "") to 1
@@ -205,7 +208,8 @@ fun ChargingDialog(onClose: () -> Unit) {
             Text("CHARGING", style = eyebrow())
             Fact("Power source", now.source)
             if (now.charging || now.chargerW != null) {
-                Fact("Charger rating", now.chargerW?.let { "%.0f W (${now.chargerFrom})".format(it) } ?: "Not shared by this phone")
+                Fact("Top speed possible", now.chargerW?.let { "%.0f W (charger rating, ${now.chargerFrom})".format(it) } ?: "Not shared by this phone")
+                Fact("Phone's own limit", "Not shared with apps by Android" + if (now.chargerW != null) "; the charger rating is the most it can reach" else "")
                 Fact("Protocol", "Not shared with apps by Android (PD, QC and makers' fast charging are agreed inside the phone)")
                 now.vendorSpeed?.let { Fact("Phone's speed level", "$it (the maker's own scale)") }
                 if (peakW > 0) Fact("Fastest seen now", "%.1f W".format(peakW))

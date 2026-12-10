@@ -280,7 +280,16 @@ fun Visualizer(style: String, color: Color, modifier: Modifier) {
     var bands by remember { mutableStateOf(FloatArray(Viz.BANDS)) }
     LaunchedEffect(Unit) {
         val smooth = FloatArray(Viz.BANDS)
+        var resting = false
         while (true) {
+            // Nothing playing (or nothing heard for a moment) and the bars have fallen: stop drawing until sound
+            // comes back. Before, a new frame went out 60 times a second even while paused (~25% CPU, battery).
+            if (Viz.now() == null && smooth.all { it < 0.003f }) {
+                if (!resting) { smooth.fill(0f); bands = smooth.copyOf(); resting = true }
+                kotlinx.coroutines.delay(150)
+                continue
+            }
+            resting = false
             withFrameNanos { }
             val now = Viz.now()
             for (i in smooth.indices) {

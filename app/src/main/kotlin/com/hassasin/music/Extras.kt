@@ -132,6 +132,7 @@ object Changelog {
     val NOTES: List<Pair<String, List<String>>> = listOf(
         "0.15" to listOf(
             "Hi-Res Direct's Direct HD driver now also works on Android 12 and 12L (Poco X3 and other phones on Android 12)",
+            "Uses less battery: the visualizer stops redrawing the screen while music is paused",
             "Tap the CPU / battery figures on the Output tab for live charging and battery details: watts going in, the charger's rating, whether it charges at full speed (and why not), capacity, cycles and temperature",
         ),
         "0.14.7" to listOf(
