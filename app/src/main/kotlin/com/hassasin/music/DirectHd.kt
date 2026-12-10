@@ -49,7 +49,7 @@ object DirectHd {
     @Volatile private var started = false
 
     /** Per phone build; "probe2": the driver also tries DIRECT + DEEP_BUFFER (MIUI), so every phone tests once more. */
-    private fun key() = "probe3:" + Build.FINGERPRINT.hashCode()
+    private fun key() = "probe4:" + Build.FINGERPRINT.hashCode()
 
     /** The last test's raw answer, e.g. "ok 48000:direct 96000:mixed" (for reports). */
     @Volatile var lastResult = ""

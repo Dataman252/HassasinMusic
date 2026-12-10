@@ -634,14 +634,18 @@ private fun OutputChoice(m: OutputMode, on: Boolean, onPick: () -> Unit) {
     val shape = RoundedCornerShape(20.dp)
     val st by Playback.state.collectAsState()
     // The USB outputs need a DAC plugged in: without one they are greyed out and cannot be picked.
-    val noDac = m.key in setOf("usb", "usb_android") && !st.dacPresent
+    val usbOff = m.key in setOf("usb", "usb_android") && !st.dacPresent
+    // Hi-Res Direct where Android gives no rate a direct output (or the driver can't run): shown, greyed, with why.
+    val directRates = if (m.key == "hidirect") remember(AndroidDirectSession.knownVersion) { AndroidDirectSession.knownDirectRates() } else null
+    val hiOff = m.key == "hidirect" && !on && directRates != null && directRates.isEmpty()
+    val noDac = usbOff || hiOff
     Row(
         Modifier.fillMaxWidth()
             .then(if (on && !noDac) Modifier.amberSelected(shape) else Modifier.raised(shape, 6.dp))
             .clip(shape).then(if (noDac) Modifier else Modifier.clickable(onClick = onPick))
             .alpha(if (noDac) 0.45f else 1f)
             .padding(14.dp)
-            .semantics { contentDescription = "${m.title}${if (on) ", selected" else ""}${if (noDac) ", not available: no USB DAC plugged in" else ""}" },
+            .semantics { contentDescription = "${m.title}${if (on) ", selected" else ""}${if (usbOff) ", not available: no USB DAC plugged in" else if (hiOff) ", not available on this phone" else ""}" },
         verticalAlignment = Alignment.Top,
     ) {
         Box(Modifier.padding(top = 2.dp).size(20.dp).clip(RoundedCornerShape(10.dp)).background(if (on) C.Amber else Color.White.copy(alpha = 0.10f)), contentAlignment = Alignment.Center) {
@@ -652,7 +656,8 @@ private fun OutputChoice(m: OutputMode, on: Boolean, onPick: () -> Unit) {
             Text(m.title, style = body(15.sp, FontWeight.Bold, if (on) C.AmberText else C.TextHi))
             Text(m.line, style = body(12.sp, color = C.TextMid).copy(lineHeight = 17.sp))
             val ctx = LocalContext.current
-            val here = if (noDac) (if (on) "No USB DAC plugged in: playing on the phone until one is" else "Plug in a USB DAC to use this")
+            val here = if (hiOff) "Not available on this phone: ${DirectHd.status.replaceFirstChar { it.lowercase() }}. Send a report from Output chain so it can be fixed."
+                else if (noDac) (if (on) "No USB DAC plugged in: playing on the phone until one is" else "Plug in a USB DAC to use this")
                 else remember(m.key, st.usb, st.dacPresent, st.dacAllowed, AndroidDirectSession.knownVersion) { Outputs.onThisPhone(ctx, m.key, st) }
             if (here.isNotBlank()) Text(here, style = body(12.sp, FontWeight.SemiBold, if (on) C.AmberText else C.TextHi.copy(alpha = 0.8f)).copy(lineHeight = 17.sp))
             androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

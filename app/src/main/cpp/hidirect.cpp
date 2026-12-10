@@ -113,6 +113,17 @@ const char* SET_13 = "_ZN7android10AudioTrack3setE19audio_stream_type_tj14audio_
 // Android 12 / 12L: a plain C callback (callback_t cbf, void* user) where 13+ take wp<IAudioTrackCallback>.
 const char* SET_12 = "_ZN7android10AudioTrack3setE19audio_stream_type_tj14audio_format_t20audio_channel_mask_tm20audio_output_flags_tPFviPvS5_ES5_iRKNS_2spINS_7IMemoryEEEb15audio_session_tNS0_13transfer_typeEPK20audio_offload_info_tRKNS_7content22AttributionSourceStateEPK18audio_attributes_tbfi";
 
+// MIUI 13 (Android 12) also keeps the Android 11 form, with uid and pid instead of an AttributionSourceState:
+// set(stream, rate, format, uint32 channelMask, size_t frameCount, flags, callback_t cbf, void* user, int notificationFrames,
+//     sp<IMemory> const&, bool, audio_session_t, transfer_type, audio_offload_info_t const*, uid_t uid, pid_t pid,
+//     audio_attributes_t const*, bool, float, audio_port_handle_t). With uid/pid -1 Android fills in the app's own,
+// which MIUI's audio policy appears to need before it gives an app the direct output (Poweramp: "MIUI_STREAM_12").
+const char* SET_12_UID = "_ZN7android10AudioTrack3setE19audio_stream_type_tj14audio_format_tjm20audio_output_flags_tPFviPvS4_ES4_iRKNS_2spINS_7IMemoryEEEb15audio_session_tNS0_13transfer_typeEPK20audio_offload_info_tjiPK18audio_attributes_tbfi";
+typedef int (*Set12UidFn)(void* self, int stream, uint32_t rate, uint32_t format, uint32_t channelMask, size_t frameCount, uint32_t flags,
+                          void* cbf, void* user, int32_t notificationFrames, const void* sharedBufferSp, bool threadCanCallJava, int session,
+                          int transferType, const void* offloadInfo, uint32_t uid, int32_t pid, const void* attributes, bool doNotReconnect,
+                          float maxRequiredSpeed, int selectedDeviceId);
+
 typedef void (*CtorFn)(void* self, const void* attributionSource);
 typedef int (*Set17Fn)(void* self, int stream, uint32_t rate, uint32_t format, uint32_t channelMask, size_t frameCount, uint32_t flags,
                        const void* callbackWp, int32_t notificationFrames, const void* sharedBufferSp, bool threadCanCallJava, int session,
@@ -140,6 +151,7 @@ struct Api {
     Lib ac, ut;
     CtorFn ctor = nullptr;
     void* set = nullptr;
+    void* setUid = nullptr;   // the MIUI uid/pid form, where present
     StatusFn start = nullptr;
     VoidFn stop = nullptr, pause = nullptr, flush = nullptr;
     WriteFn write = nullptr;
@@ -160,6 +172,7 @@ bool resolve() {
     if ((api.set = sym(api.ac, SET_17))) api.variant = 17;
     else if ((api.set = sym(api.ac, SET_13))) api.variant = 13;
     else if ((api.set = sym(api.ac, SET_12))) api.variant = 12;
+    if (api.variant == 12) api.setUid = sym(api.ac, SET_12_UID);
     api.start = reinterpret_cast<StatusFn>(sym(api.ac, "_ZN7android10AudioTrack5startEv"));
     api.stop = reinterpret_cast<VoidFn>(sym(api.ac, "_ZN7android10AudioTrack4stopEv"));
     api.pause = reinterpret_cast<VoidFn>(sym(api.ac, "_ZN7android10AudioTrack5pauseEv"));
@@ -218,7 +231,7 @@ void* refBaseOf(void* obj) {
     return rb;
 }
 
-Track* openTrackWith(uint32_t rate, size_t frameCount, uint32_t flags, uint32_t format = AUDIO_FORMAT_PCM_32_BIT) {
+Track* openTrackWith(uint32_t rate, size_t frameCount, uint32_t flags, uint32_t format = AUDIO_FORMAT_PCM_32_BIT, bool withUid = false) {
     if (!resolve()) return nullptr;
     void* mem = calloc(1, OBJECT_BYTES);
     if (!mem) return nullptr;
@@ -235,7 +248,11 @@ Track* openTrackWith(uint32_t rate, size_t frameCount, uint32_t flags, uint32_t 
     void* spNull = nullptr;     // sp<IMemory>: no shared buffer
     uint8_t emptyString[32] = {0};   // std::string: empty
     int status;
-    if (api.variant == 17) {
+    if (withUid && api.setUid) {
+        status = reinterpret_cast<Set12UidFn>(api.setUid)(mem, AUDIO_STREAM_MUSIC, rate, format, AUDIO_CHANNEL_OUT_STEREO, frameCount,
+                                                         flags, nullptr, nullptr, 0, &spNull, false, 0, TRANSFER_SYNC, nullptr,
+                                                         0xFFFFFFFFu, -1, nullptr, false, 1.0f, 0);
+    } else if (api.variant == 17) {
         status = reinterpret_cast<Set17Fn>(api.set)(mem, AUDIO_STREAM_MUSIC, rate, format, AUDIO_CHANNEL_OUT_STEREO, frameCount,
                                                    flags, wpNull, 0, &spNull, false, 0, TRANSFER_SYNC, nullptr, attribution,
                                                    nullptr, false, 1.0f, 0, emptyString);
@@ -250,7 +267,7 @@ Track* openTrackWith(uint32_t rate, size_t frameCount, uint32_t flags, uint32_t 
     }
     free(attribution);
     if (status != 0) {
-        LOGW("set(%u Hz, format 0x%x, flags 0x%x) failed: %d", rate, format, flags, status);
+        LOGW("set%s(%u Hz, format 0x%x, flags 0x%x) failed: %d", withUid && api.setUid ? "[uid]" : "", rate, format, flags, status);
         api.decStrong(ref, mem);
         return nullptr;
     }
@@ -260,7 +277,7 @@ Track* openTrackWith(uint32_t rate, size_t frameCount, uint32_t flags, uint32_t 
     int r = api.setSampleRate(mem, rate - 1);
     if (r == 0) api.setSampleRate(mem, rate);
     t->direct = (r == INVALID_OPERATION);
-    LOGI("%u Hz format 0x%x, flags 0x%x: %s", rate, format, flags, t->direct ? "DIRECT output" : "mixed by Android");
+    LOGI("%s%u Hz format 0x%x, flags 0x%x: %s", withUid && api.setUid ? "[uid] " : "", rate, format, flags, t->direct ? "DIRECT output" : "mixed by Android");
     return t;
 }
 
@@ -278,12 +295,15 @@ Track* openTrack(uint32_t rate, size_t frameCount) {
         {AUDIO_FORMAT_PCM_8_24_BIT, AUDIO_OUTPUT_FLAG_DIRECT},
         {AUDIO_FORMAT_PCM_8_24_BIT, AUDIO_OUTPUT_FLAG_DIRECT | AUDIO_OUTPUT_FLAG_DEEP_BUFFER},
     };
-    for (auto& tr : tries) {
-        Track* t = openTrackWith(rate, frameCount, tr[1], tr[0]);
-        if (t && t->direct) return t;
-        if (!api.ready) return t;
-        if (t) closeTrack(t);
-        usleep(60 * 1000);
+    // Where the phone has the uid/pid form (MIUI), each way is also tried through it.
+    for (int pass = 0; pass < (api.setUid ? 2 : 1); pass++) {
+        for (auto& tr : tries) {
+            Track* t = openTrackWith(rate, frameCount, tr[1], tr[0], pass == 1);
+            if (t && t->direct) return t;
+            if (!api.ready) return t;
+            if (t) closeTrack(t);
+            usleep(60 * 1000);
+        }
     }
     return openTrackWith(rate, frameCount, AUDIO_OUTPUT_FLAG_DIRECT);
 }

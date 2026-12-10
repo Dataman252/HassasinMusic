@@ -55,7 +55,7 @@ object Outputs {
     fun of(key: String): OutputMode = ALL.firstOrNull { it.key == key } ?: ALL.first()
 
     /** The options this phone can use: Direct (phone) only where the phone allows it. */
-    fun shown(): List<OutputMode> = ALL.also { AndroidDirectSession.knownVersion }.filter { (it.key != "direct" || PhoneDirectSession.available == true) && (it.key != "hidirect" || AppState.settings.value.output == "hidirect" || (AndroidDirectSession.supported && OutputNow.kind != "usb" && OutputNow.kind != "bt" && (AndroidDirectSession.knownDirectRates()?.isNotEmpty() ?: DirectHd.ready))) }
+    fun shown(): List<OutputMode> = ALL.also { AndroidDirectSession.knownVersion }.filter { (it.key != "direct" || PhoneDirectSession.available == true) && (it.key != "hidirect" || AppState.settings.value.output == "hidirect" || (AndroidDirectSession.supported && OutputNow.kind != "usb" && OutputNow.kind != "bt")) }
 
     /** Codecs the phone's audio chip can decode itself (offload), checked with Android. */
     fun offloadCodecs(context: Context): List<String> {
