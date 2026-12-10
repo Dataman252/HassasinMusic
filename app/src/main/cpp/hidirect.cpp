@@ -18,6 +18,7 @@
 #include <stdint.h>
 #include <unistd.h>
 #include <android/log.h>
+#include <string>
 
 #define TAG "DirectHD"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
@@ -188,6 +189,7 @@ constexpr int AUDIO_STREAM_MUSIC = 3;
 constexpr uint32_t AUDIO_FORMAT_PCM_32_BIT = 0x3;
 constexpr uint32_t AUDIO_CHANNEL_OUT_STEREO = 0x3;
 constexpr uint32_t AUDIO_OUTPUT_FLAG_DIRECT = 0x1;
+constexpr uint32_t AUDIO_OUTPUT_FLAG_DEEP_BUFFER = 0x8;   // MIUI routes DIRECT to its direct_pcm output only with this too
 constexpr int TRANSFER_SYNC = 3;
 constexpr int INVALID_OPERATION = -38;
 
@@ -212,7 +214,7 @@ void* refBaseOf(void* obj) {
     return rb;
 }
 
-Track* openTrack(uint32_t rate, size_t frameCount) {
+Track* openTrackWith(uint32_t rate, size_t frameCount, uint32_t flags) {
     if (!resolve()) return nullptr;
     void* mem = calloc(1, OBJECT_BYTES);
     if (!mem) return nullptr;
@@ -231,20 +233,20 @@ Track* openTrack(uint32_t rate, size_t frameCount) {
     int status;
     if (api.variant == 17) {
         status = reinterpret_cast<Set17Fn>(api.set)(mem, AUDIO_STREAM_MUSIC, rate, AUDIO_FORMAT_PCM_32_BIT, AUDIO_CHANNEL_OUT_STEREO, frameCount,
-                                                   AUDIO_OUTPUT_FLAG_DIRECT, wpNull, 0, &spNull, false, 0, TRANSFER_SYNC, nullptr, attribution,
+                                                   flags, wpNull, 0, &spNull, false, 0, TRANSFER_SYNC, nullptr, attribution,
                                                    nullptr, false, 1.0f, 0, emptyString);
     } else if (api.variant == 12) {
         status = reinterpret_cast<Set12Fn>(api.set)(mem, AUDIO_STREAM_MUSIC, rate, AUDIO_FORMAT_PCM_32_BIT, AUDIO_CHANNEL_OUT_STEREO, frameCount,
-                                                   AUDIO_OUTPUT_FLAG_DIRECT, nullptr, nullptr, 0, &spNull, false, 0, TRANSFER_SYNC, nullptr,
+                                                   flags, nullptr, nullptr, 0, &spNull, false, 0, TRANSFER_SYNC, nullptr,
                                                    attribution, nullptr, false, 1.0f, 0);
     } else {
         status = reinterpret_cast<Set13Fn>(api.set)(mem, AUDIO_STREAM_MUSIC, rate, AUDIO_FORMAT_PCM_32_BIT, AUDIO_CHANNEL_OUT_STEREO, frameCount,
-                                                   AUDIO_OUTPUT_FLAG_DIRECT, wpNull, 0, &spNull, false, 0, TRANSFER_SYNC, nullptr, attribution,
+                                                   flags, wpNull, 0, &spNull, false, 0, TRANSFER_SYNC, nullptr, attribution,
                                                    nullptr, false, 1.0f, 0);
     }
     free(attribution);
     if (status != 0) {
-        LOGW("set(%u Hz, 32-bit, DIRECT) failed: %d", rate, status);
+        LOGW("set(%u Hz, 32-bit, flags 0x%x) failed: %d", rate, flags, status);
         api.decStrong(ref, mem);
         return nullptr;
     }
@@ -254,8 +256,41 @@ Track* openTrack(uint32_t rate, size_t frameCount) {
     int r = api.setSampleRate(mem, rate - 1);
     if (r == 0) api.setSampleRate(mem, rate);
     t->direct = (r == INVALID_OPERATION);
-    LOGI("%u Hz 32-bit: %s", rate, t->direct ? "DIRECT output" : "mixed by Android");
+    LOGI("%u Hz 32-bit, flags 0x%x: %s", rate, flags, t->direct ? "DIRECT output" : "mixed by Android");
     return t;
+}
+
+void closeTrack(Track* t);
+
+/** DIRECT first; where that lands on the mixer (or is refused), DIRECT + DEEP_BUFFER, as MIUI wants. */
+Track* openTrack(uint32_t rate, size_t frameCount) {
+    Track* t = openTrackWith(rate, frameCount, AUDIO_OUTPUT_FLAG_DIRECT);
+    if (t && t->direct) return t;
+    Track* t2 = nullptr;
+    if (api.ready) {
+        if (t) { closeTrack(t); t = nullptr; }
+        t2 = openTrackWith(rate, frameCount, AUDIO_OUTPUT_FLAG_DIRECT | AUDIO_OUTPUT_FLAG_DEEP_BUFFER);
+        if (t2 && !t2->direct) { closeTrack(t2); t2 = openTrackWith(rate, frameCount, AUDIO_OUTPUT_FLAG_DIRECT); }
+    }
+    return t2 ? t2 : t;
+}
+
+/** Every AudioTrack constructor and set() this phone exports (for reports: how a phone maker changed them). */
+std::string audioTrackShapes() {
+    Lib ac;
+    if (!findLib("libaudioclient.so", ac)) return "libaudioclient not found";
+    std::string out;
+    for (uint32_t i = 0; i < ac.nsyms; i++) {
+        const ElfW(Sym)& s = ac.symtab[i];
+        if (s.st_shndx == SHN_UNDEF || s.st_value == 0) continue;
+        const char* n = ac.strtab + s.st_name;
+        if (strncmp(n, "_ZN7android10AudioTrack3setE", 28) == 0 || strncmp(n, "_ZN7android10AudioTrackC1E", 26) == 0) {
+            if (!out.empty()) out += "\n";
+            out += n;
+            if (out.size() > 6000) break;
+        }
+    }
+    return out.empty() ? "none exported" : out;
 }
 
 void closeTrack(Track* t) {
@@ -271,6 +306,10 @@ extern "C" {
 
 JNIEXPORT jint JNICALL Java_com_hassasin_music_DirectHdNative_variant(JNIEnv*, jclass) {
     return resolve() ? api.variant : 0;
+}
+
+JNIEXPORT jstring JNICALL Java_com_hassasin_music_DirectHdNative_shapes(JNIEnv* env, jclass) {
+    return env->NewStringUTF(audioTrackShapes().c_str());
 }
 
 JNIEXPORT jstring JNICALL Java_com_hassasin_music_DirectHdNative_whyNot(JNIEnv* env, jclass) {

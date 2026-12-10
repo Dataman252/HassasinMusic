@@ -176,6 +176,12 @@ object OutputChain {
                 sb.appendLine("  ${khz(r)} kHz  $line")
             }
         } else if (Build.VERSION.SDK_INT < 29) sb.appendLine("  (needs Android 10)")
+        if (DirectHdNative.loaded) {
+            val v = runCatching { DirectHdNative.variant() }.getOrDefault(0)
+            sb.appendLine("Direct HD driver: ${if (v > 0) "AudioTrack variant $v" else "not usable (" + runCatching { DirectHdNative.whyNot() }.getOrDefault("?") + ")"} · ${DirectHd.status}")
+            sb.appendLine("  MIUI: ${runCatching { Class.forName("android.os.SystemProperties").getMethod("get", String::class.java).invoke(null, "ro.miui.ui.version.name") as String }.getOrDefault("").ifBlank { "no" }}")
+            if (v == 0 || Build.VERSION.SDK_INT < 33) runCatching { DirectHdNative.shapes() }.getOrNull()?.lines()?.forEach { sb.appendLine("  $it") }
+        }
         sb.appendLine("Phone direct (exclusive AAudio): ${when (PhoneDirectSession.available) { true -> "available"; false -> "blocked by this phone"; null -> "not checked" }}")
         sb.appendLine("Android bit-perfect USB: ${AndroidBitPerfect.describe(context) ?: "no USB DAC / needs Android 14"}")
         sb.appendLine()

@@ -69,6 +69,8 @@ data class AppSettings(
     val minDurationSec: Int = 45,
     /** How song lists are ordered: auto, title, artist, album, added, length, file. */
     val songSort: String = "auto",
+    /** Reverse the chosen order (Z → A, oldest first, shortest first…). */
+    val songSortDesc: Boolean = false,
     /** Play music only from these folders (empty = every folder). */
     val musicFolders: List<String> = emptyList(),
     val hiddenFolders: List<String> = listOf("WhatsApp", "Notifications", "Ringtones", "Alarms", "Recordings", "Call"),

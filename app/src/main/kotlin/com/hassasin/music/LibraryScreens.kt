@@ -226,9 +226,11 @@ fun sortable(kind: String) = kind !in setOf("top", "most", "played", "recent")
 fun tracksFor(kind: String, arg: String, lib: LibraryData, stats: Map<Long, TrackStat>): List<Track> {
     val base = tracksDefault(kind, arg, lib, stats)
     val by = AppState.settings.value.songSort
-    if (by == "auto" || !sortable(kind)) return base
+    if (!sortable(kind)) return base
+    val flip = AppState.settings.value.songSortDesc
+    if (by == "auto") return if (flip) base.asReversed() else base
     fun low(s: String) = s.lowercase(Locale.ROOT)
-    return when (by) {
+    val sorted = when (by) {
         "title" -> base.sortedBy { low(ArtRepo.cleanSongTitle(it.title).ifBlank { it.title }) }
         "artist" -> base.sortedWith(compareBy({ low(it.artist.ifBlank { "\uFFFF" }) }, { low(it.title) }))
         "album" -> base.sortedWith(compareBy({ low(it.album.ifBlank { "\uFFFF" }) }, { it.discNo }, { it.trackNo }, { low(it.title) }))
@@ -237,6 +239,15 @@ fun tracksFor(kind: String, arg: String, lib: LibraryData, stats: Map<Long, Trac
         "file" -> base.sortedBy { low(it.path.substringAfterLast('/')) }
         else -> base
     }
+    return if (flip) sorted.asReversed() else sorted
+}
+
+/** The two directions for an order, in words that fit it. */
+fun sortDirections(by: String): Pair<String, String> = when (by) {
+    "added" -> "Newest first" to "Oldest first"
+    "length" -> "Longest first" to "Shortest first"
+    "auto" -> "Normal" to "Reversed"
+    else -> "A → Z" to "Z → A"
 }
 
 private fun tracksDefault(kind: String, arg: String, lib: LibraryData, stats: Map<Long, TrackStat>): List<Track> {
@@ -260,16 +271,26 @@ private fun tracksDefault(kind: String, arg: String, lib: LibraryData, stats: Ma
 /** "Sort: Title ▾": one order for every song list (ranked lists keep theirs). */
 @Composable
 private fun SortChip() {
-    val now = AppState.settings.collectAsState().value.songSort
+    val set = AppState.settings.collectAsState().value
+    val now = set.songSort
+    val (up, down) = sortDirections(now)
     var open by remember { mutableStateOf(false) }
     Box {
-        Text("Sort: ${SONG_SORTS.firstOrNull { it.first == now }?.second ?: "Default"} ▾", style = body(13.sp, FontWeight.SemiBold, C.AmberText),
+        Text("Sort: ${SONG_SORTS.firstOrNull { it.first == now }?.second ?: "Default"}${if (now == "auto" && !set.songSortDesc) "" else " · " + (if (set.songSortDesc) down else up)} ▾", style = body(13.sp, FontWeight.SemiBold, C.AmberText),
             modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { open = true }.padding(horizontal = 10.dp, vertical = 6.dp))
         androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = Color(0xFF171925)) {
             SONG_SORTS.forEach { (key, label) ->
                 androidx.compose.material3.DropdownMenuItem(
                     text = { Text(if (key == now) "✓  $label" else "    $label", style = body(14.sp, if (key == now) FontWeight.Bold else FontWeight.Normal, if (key == now) C.AmberText else C.TextHi)) },
                     onClick = { open = false; AppState.update { it.copy(songSort = key) } },
+                )
+            }
+            androidx.compose.material3.HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+            listOf(false to up, true to down).forEach { (desc, label) ->
+                val on = set.songSortDesc == desc
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(if (on) "✓  $label" else "    $label", style = body(14.sp, if (on) FontWeight.Bold else FontWeight.Normal, if (on) C.AmberText else C.TextHi)) },
+                    onClick = { open = false; AppState.update { it.copy(songSortDesc = desc) } },
                 )
             }
         }
@@ -296,7 +317,7 @@ fun TracksScreen(nav: Nav, r: Route.Tracks) {
     val lib by AppState.library.collectAsState()
     val stats by AppState.stats.collectAsState()
     val st by Playback.state.collectAsState()
-    val sort = AppState.settings.collectAsState().value.songSort
+    val sort = AppState.settings.collectAsState().value.let { it.songSort + it.songSortDesc }
     val tracks = remember(lib, stats, r, sort) { tracksFor(r.kind, r.arg, lib, stats) }
     androidx.compose.runtime.LaunchedEffect(tracks) { Select.pool = tracks }
     Backdrop(Color(0xFF1B1F4A)) {
@@ -479,7 +500,7 @@ fun LibraryHub(nav: Nav) {
                     "folders" -> GroupList(nav, "folders", lib)
                     else -> {
                         val kind = LIB_TABS[tab].kind
-                        val sort = AppState.settings.collectAsState().value.songSort
+                        val sort = AppState.settings.collectAsState().value.let { it.songSort + it.songSortDesc }
                         val tracks = remember(lib, stats, kind, sort) { tracksFor(kind, "", lib, stats) }
                         androidx.compose.runtime.LaunchedEffect(tracks) { Select.pool = tracks }
                         LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {

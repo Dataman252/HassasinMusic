@@ -17,6 +17,8 @@ object DirectHdNative {
     @JvmStatic external fun variant(): Int
     /** Why the driver cannot run on this phone ("" when it can). */
     @JvmStatic external fun whyNot(): String
+    /** Every AudioTrack constructor and set() the phone exports, one per line (for diagnostics). */
+    @JvmStatic external fun shapes(): String
     @JvmStatic external fun open(rate: Int, frameCount: Int): Long
     @JvmStatic external fun isDirect(handle: Long): Boolean
     @JvmStatic external fun start(handle: Long): Int
@@ -46,7 +48,8 @@ object DirectHd {
         private set
     @Volatile private var started = false
 
-    private fun key() = "probe:" + Build.FINGERPRINT.hashCode()
+    /** Per phone build; "probe2": the driver also tries DIRECT + DEEP_BUFFER (MIUI), so every phone tests once more. */
+    private fun key() = "probe2:" + Build.FINGERPRINT.hashCode()
 
     /** Once at app start (from the activity, so Android lets it start the test process). Off the main thread. */
     fun init(context: Context, retest: Boolean = false) {

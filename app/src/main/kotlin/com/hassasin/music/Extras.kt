@@ -130,6 +130,11 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.15.6" to listOf(
+            "Sort direction: A → Z or Z → A (Newest or Oldest first for Date added, Longest or Shortest first for Length)",
+            "Hi-Res Direct on Xiaomi/POCO (MIUI): where a direct stream lands on Android's mixer, the driver asks again the way MIUI wants (direct + deep buffer). Every phone runs the quick Direct HD test once more",
+            "Diagnostics: shows the Direct HD driver's state, MIUI version and, on Android 12, how the phone's AudioTrack looks (so unknown phones can be added)",
+        ),
         "0.15.5" to listOf(
             "Sort songs: a Sort chip on song lists (Title, Artist, Album, Date added, Length, File name; Default keeps each list's own order)",
             "Fixed: a folder with songs from many albums was ordered by track number, which looked random; it is now A to Z by title (a folder holding one album still plays in track order)",
