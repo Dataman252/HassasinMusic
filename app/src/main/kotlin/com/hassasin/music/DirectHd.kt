@@ -49,7 +49,17 @@ object DirectHd {
     @Volatile private var started = false
 
     /** Per phone build; "probe2": the driver also tries DIRECT + DEEP_BUFFER (MIUI), so every phone tests once more. */
-    private fun key() = "probe2:" + Build.FINGERPRINT.hashCode()
+    private fun key() = "probe3:" + Build.FINGERPRINT.hashCode()
+
+    /** The last test's raw answer, e.g. "ok 48000:direct 96000:mixed" (for reports). */
+    @Volatile var lastResult = ""
+
+    /** "Works" only when Android really gave a direct output; a driver that runs but lands on the mixer says so. */
+    private fun statusFor(result: String) = when {
+        result.contains(":direct") -> "Works on this phone (" + result.removePrefix("ok").trim().split(' ').filter { it.isNotBlank() }
+            .joinToString(", ") { val (hz, how) = it.split(':') + listOf("", ""); "${khz(hz.toIntOrNull() ?: 0)} kHz $how" } + ")"
+        else -> "The driver runs, but Android puts its stream on the mixer on this phone"
+    }
 
     /** Once at app start (from the activity, so Android lets it start the test process). Off the main thread. */
     fun init(context: Context, retest: Boolean = false) {
@@ -59,7 +69,7 @@ object DirectHd {
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (retest) prefs.edit().remove(key()).commit()
         when (prefs.getString(key(), null)) {
-            "ok" -> { ready = true; status = "Works on this phone"; return }
+            "ok" -> { lastResult = prefs.getString(key() + ":result", "") ?: ""; ready = true; status = if (lastResult.isBlank()) "Works on this phone" else statusFor(lastResult); return }
             "failed" -> { status = "Turned off: the test failed on this phone"; return }
             // The last test never finished (its process died): treat as failed.
             "started" -> { prefs.edit().putString(key(), "failed").apply(); status = "Turned off: the test failed on this phone"; return }
@@ -81,10 +91,12 @@ object DirectHd {
         SystemClock.sleep(100)
         val result = runCatching { out.readText().trim() }.getOrDefault("")
         Log.i(TAG, "test result: ${result.ifBlank { "none (the test process died)" }}")
+        lastResult = result
+        prefs.edit().putString(key() + ":result", result).apply()
         if (result.startsWith("ok")) {
             prefs.edit().putString(key(), "ok").apply()
             ready = true
-            status = "Works on this phone"
+            status = statusFor(result)
             AndroidDirectSession.forget()
             AndroidDirectSession.knownDirectRates()   // which rates go direct here, tested now while nothing plays
         } else {

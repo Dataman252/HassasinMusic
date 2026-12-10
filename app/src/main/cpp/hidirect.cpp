@@ -19,6 +19,7 @@
 #include <unistd.h>
 #include <android/log.h>
 #include <string>
+#include <vector>
 
 #define TAG "DirectHD"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
@@ -187,6 +188,7 @@ constexpr size_t OBJECT_BYTES = 32 * 1024;    // far more than sizeof(AudioTrack
 constexpr size_t ATTRIBUTION_BYTES = 2048;      // AttributionSourceState: all-zero is its empty value
 constexpr int AUDIO_STREAM_MUSIC = 3;
 constexpr uint32_t AUDIO_FORMAT_PCM_32_BIT = 0x3;
+constexpr uint32_t AUDIO_FORMAT_PCM_8_24_BIT = 0x4;   // 24 bits in a 32-bit word (Q8.23): what Qualcomm's direct_pcm_24 takes natively
 constexpr uint32_t AUDIO_CHANNEL_OUT_STEREO = 0x3;
 constexpr uint32_t AUDIO_OUTPUT_FLAG_DIRECT = 0x1;
 constexpr uint32_t AUDIO_OUTPUT_FLAG_DEEP_BUFFER = 0x8;   // MIUI routes DIRECT to its direct_pcm output only with this too
@@ -197,6 +199,8 @@ struct Track {
     void* obj = nullptr;
     void* ref = nullptr;   // the RefBase inside it
     uint32_t rate = 0;
+    uint32_t format = 0x3;   // what Android was asked for; writes are always 32-bit from the app
+    uint32_t flags = 0;
     bool direct = false;
 };
 
@@ -214,7 +218,7 @@ void* refBaseOf(void* obj) {
     return rb;
 }
 
-Track* openTrackWith(uint32_t rate, size_t frameCount, uint32_t flags) {
+Track* openTrackWith(uint32_t rate, size_t frameCount, uint32_t flags, uint32_t format = AUDIO_FORMAT_PCM_32_BIT) {
     if (!resolve()) return nullptr;
     void* mem = calloc(1, OBJECT_BYTES);
     if (!mem) return nullptr;
@@ -232,47 +236,56 @@ Track* openTrackWith(uint32_t rate, size_t frameCount, uint32_t flags) {
     uint8_t emptyString[32] = {0};   // std::string: empty
     int status;
     if (api.variant == 17) {
-        status = reinterpret_cast<Set17Fn>(api.set)(mem, AUDIO_STREAM_MUSIC, rate, AUDIO_FORMAT_PCM_32_BIT, AUDIO_CHANNEL_OUT_STEREO, frameCount,
+        status = reinterpret_cast<Set17Fn>(api.set)(mem, AUDIO_STREAM_MUSIC, rate, format, AUDIO_CHANNEL_OUT_STEREO, frameCount,
                                                    flags, wpNull, 0, &spNull, false, 0, TRANSFER_SYNC, nullptr, attribution,
                                                    nullptr, false, 1.0f, 0, emptyString);
     } else if (api.variant == 12) {
-        status = reinterpret_cast<Set12Fn>(api.set)(mem, AUDIO_STREAM_MUSIC, rate, AUDIO_FORMAT_PCM_32_BIT, AUDIO_CHANNEL_OUT_STEREO, frameCount,
+        status = reinterpret_cast<Set12Fn>(api.set)(mem, AUDIO_STREAM_MUSIC, rate, format, AUDIO_CHANNEL_OUT_STEREO, frameCount,
                                                    flags, nullptr, nullptr, 0, &spNull, false, 0, TRANSFER_SYNC, nullptr,
                                                    attribution, nullptr, false, 1.0f, 0);
     } else {
-        status = reinterpret_cast<Set13Fn>(api.set)(mem, AUDIO_STREAM_MUSIC, rate, AUDIO_FORMAT_PCM_32_BIT, AUDIO_CHANNEL_OUT_STEREO, frameCount,
+        status = reinterpret_cast<Set13Fn>(api.set)(mem, AUDIO_STREAM_MUSIC, rate, format, AUDIO_CHANNEL_OUT_STEREO, frameCount,
                                                    flags, wpNull, 0, &spNull, false, 0, TRANSFER_SYNC, nullptr, attribution,
                                                    nullptr, false, 1.0f, 0);
     }
     free(attribution);
     if (status != 0) {
-        LOGW("set(%u Hz, 32-bit, flags 0x%x) failed: %d", rate, flags, status);
+        LOGW("set(%u Hz, format 0x%x, flags 0x%x) failed: %d", rate, format, flags, status);
         api.decStrong(ref, mem);
         return nullptr;
     }
     auto* t = new Track();
-    t->obj = mem; t->ref = ref; t->rate = rate;
+    t->obj = mem; t->ref = ref; t->rate = rate; t->format = format; t->flags = flags;
     // Android refuses rate changes on direct streams: a refusal means this one really is direct.
     int r = api.setSampleRate(mem, rate - 1);
     if (r == 0) api.setSampleRate(mem, rate);
     t->direct = (r == INVALID_OPERATION);
-    LOGI("%u Hz 32-bit, flags 0x%x: %s", rate, flags, t->direct ? "DIRECT output" : "mixed by Android");
+    LOGI("%u Hz format 0x%x, flags 0x%x: %s", rate, format, flags, t->direct ? "DIRECT output" : "mixed by Android");
     return t;
 }
 
 void closeTrack(Track* t);
 
-/** DIRECT first; where that lands on the mixer (or is refused), DIRECT + DEEP_BUFFER, as MIUI wants. */
+/**
+ * Asks for the direct output several ways (the first that Android really gives wins): 32-bit with DIRECT, then
+ * with DIRECT + DEEP_BUFFER (MIUI), then the same in 8.24 (Qualcomm's direct_pcm_24 format). A short pause after
+ * each refusal lets the phone release the output. Where none goes direct, a plain DIRECT request is returned (mixed).
+ */
 Track* openTrack(uint32_t rate, size_t frameCount) {
-    Track* t = openTrackWith(rate, frameCount, AUDIO_OUTPUT_FLAG_DIRECT);
-    if (t && t->direct) return t;
-    Track* t2 = nullptr;
-    if (api.ready) {
-        if (t) { closeTrack(t); t = nullptr; }
-        t2 = openTrackWith(rate, frameCount, AUDIO_OUTPUT_FLAG_DIRECT | AUDIO_OUTPUT_FLAG_DEEP_BUFFER);
-        if (t2 && !t2->direct) { closeTrack(t2); t2 = openTrackWith(rate, frameCount, AUDIO_OUTPUT_FLAG_DIRECT); }
+    const uint32_t tries[][2] = {
+        {AUDIO_FORMAT_PCM_32_BIT, AUDIO_OUTPUT_FLAG_DIRECT},
+        {AUDIO_FORMAT_PCM_32_BIT, AUDIO_OUTPUT_FLAG_DIRECT | AUDIO_OUTPUT_FLAG_DEEP_BUFFER},
+        {AUDIO_FORMAT_PCM_8_24_BIT, AUDIO_OUTPUT_FLAG_DIRECT},
+        {AUDIO_FORMAT_PCM_8_24_BIT, AUDIO_OUTPUT_FLAG_DIRECT | AUDIO_OUTPUT_FLAG_DEEP_BUFFER},
+    };
+    for (auto& tr : tries) {
+        Track* t = openTrackWith(rate, frameCount, tr[1], tr[0]);
+        if (t && t->direct) return t;
+        if (!api.ready) return t;
+        if (t) closeTrack(t);
+        usleep(60 * 1000);
     }
-    return t2 ? t2 : t;
+    return openTrackWith(rate, frameCount, AUDIO_OUTPUT_FLAG_DIRECT);
 }
 
 /** Every AudioTrack constructor and set() this phone exports (for reports: how a phone maker changed them). */
@@ -342,7 +355,18 @@ JNIEXPORT jint JNICALL Java_com_hassasin_music_DirectHdNative_write(JNIEnv* env,
     auto* t = reinterpret_cast<Track*>(h);
     if (!t || length <= 0) return 0;
     jbyte* p = env->GetByteArrayElements(data, nullptr);
-    ssize_t n = api.write(t->obj, p + offset, static_cast<size_t>(length), false);
+    ssize_t n;
+    if (t->format == AUDIO_FORMAT_PCM_8_24_BIT) {
+        // 8.24: each 32-bit sample shifted down, in a separate buffer (the Java array is never changed).
+        static thread_local std::vector<int32_t> buf;
+        size_t count = static_cast<size_t>(length) / 4;
+        if (buf.size() < count) buf.resize(count);
+        int32_t src;
+        for (size_t i = 0; i < count; i++) { memcpy(&src, p + offset + i * 4, 4); buf[i] = src >> 8; }
+        n = api.write(t->obj, buf.data(), count * 4, false);
+    } else {
+        n = api.write(t->obj, p + offset, static_cast<size_t>(length), false);
+    }
     env->ReleaseByteArrayElements(data, p, JNI_ABORT);
     return n < 0 ? 0 : static_cast<jint>(n);
 }

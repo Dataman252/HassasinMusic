@@ -130,6 +130,11 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.15.7" to listOf(
+            "Hi-Res Direct: the driver now asks Android for the direct output four ways (32-bit or 24-bit-in-32, with or without deep buffer) before giving up, for Xiaomi/POCO and other Qualcomm phones. Every phone runs the quick test once more",
+            "Hi-Res Direct's test no longer says \"Works\" when Android quietly puts the stream on its mixer; it says so",
+            "Diagnostics: output names as shown in the app, the Direct HD test result, which rates go direct, and the driver's own log",
+        ),
         "0.15.6" to listOf(
             "Sort direction: A → Z or Z → A (Newest or Oldest first for Date added, Longest or Shortest first for Length)",
             "Hi-Res Direct on Xiaomi/POCO (MIUI): where a direct stream lands on Android's mixer, the driver asks again the way MIUI wants (direct + deep buffer). Every phone runs the quick Direct HD test once more",
