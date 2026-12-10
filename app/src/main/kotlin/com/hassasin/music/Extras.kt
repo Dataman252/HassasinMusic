@@ -130,6 +130,10 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.15.9" to listOf(
+            "Hi-Res Direct on Xiaomi/POCO (MIUI 13): MIUI changes the inside of Android's audio object, so the driver stopped before asking for the direct output. It now finds its way through MIUI's version. Every phone runs the quick test once more",
+            "When Hi-Res Direct can't run, the reason shown is now the real one",
+        ),
         "0.15.8" to listOf(
             "Hi-Res Direct on Xiaomi/POCO with MIUI 13 (Android 12): the driver also asks for the direct output the way MIUI expects (with the app's own user id), like Poweramp does there. Every phone runs the quick test once more",
             "Hi-Res Direct is no longer hidden where it can't go direct: it is shown greyed out with the reason",

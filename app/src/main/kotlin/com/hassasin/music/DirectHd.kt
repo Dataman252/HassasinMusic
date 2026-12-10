@@ -49,7 +49,7 @@ object DirectHd {
     @Volatile private var started = false
 
     /** Per phone build; "probe2": the driver also tries DIRECT + DEEP_BUFFER (MIUI), so every phone tests once more. */
-    private fun key() = "probe4:" + Build.FINGERPRINT.hashCode()
+    private fun key() = "probe5:" + Build.FINGERPRINT.hashCode()
 
     /** The last test's raw answer, e.g. "ok 48000:direct 96000:mixed" (for reports). */
     @Volatile var lastResult = ""
@@ -58,7 +58,8 @@ object DirectHd {
     private fun statusFor(result: String) = when {
         result.contains(":direct") -> "Works on this phone (" + result.removePrefix("ok").trim().split(' ').filter { it.isNotBlank() }
             .joinToString(", ") { val (hz, how) = it.split(':') + listOf("", ""); "${khz(hz.toIntOrNull() ?: 0)} kHz $how" } + ")"
-        else -> "The driver runs, but Android puts its stream on the mixer on this phone"
+        result.contains(":mixed") -> "The driver runs, but Android puts its stream on the mixer on this phone"
+        else -> "The driver could not set up its stream on this phone"
     }
 
     /** Once at app start (from the activity, so Android lets it start the test process). Off the main thread. */

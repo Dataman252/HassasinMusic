@@ -17,6 +17,7 @@
 #include <stdlib.h>
 #include <stdint.h>
 #include <unistd.h>
+#include <sys/uio.h>
 #include <android/log.h>
 #include <string>
 #include <vector>
@@ -217,18 +218,48 @@ struct Track {
     bool direct = false;
 };
 
+/** Reads memory that may not be mapped without crashing (the kernel answers EFAULT instead). */
+bool safeRead(uintptr_t addr, void* out, size_t n) {
+    if (addr < 4096) return false;
+    struct iovec local{out, n}, remote{reinterpret_cast<void*>(addr), n};
+    return process_vm_readv(getpid(), &local, 1, &remote, 1, 0) == static_cast<ssize_t>(n);
+}
+
+/**
+ * A fresh RefBase: [vtable][mRefs], where mRefs is its counters object {int32 strong, int32 weak, RefBase* base, ...}
+ * with strong still at INITIAL_STRONG_VALUE and base pointing back at it. That back-pointer can only match the real one.
+ */
+bool isFreshRefBase(uint8_t* rb) {
+    uintptr_t refs = *reinterpret_cast<uintptr_t*>(rb + sizeof(void*));
+    if (refs == 0 || (refs & 7) != 0) return false;
+    struct { int32_t strong, weak; uintptr_t base; } w{};
+    if (!safeRead(refs, &w, sizeof(w))) return false;
+    return w.strong == 0x10000000 && w.base == reinterpret_cast<uintptr_t>(rb);
+}
+
+const char* gLayoutWhy = "";
+
 /** The RefBase sub-object: AudioTrack derives from it virtually, so its place is in the vtable (Itanium ABI). */
 void* refBaseOf(void* obj) {
+    auto* base = static_cast<uint8_t*>(obj);
     auto vptr = *reinterpret_cast<intptr_t**>(obj);
-    if (!vptr || reinterpret_cast<uintptr_t>(vptr) < api.ac.lo || reinterpret_cast<uintptr_t>(vptr) >= api.ac.hi) return nullptr;
-    intptr_t off = vptr[-3];
-    if (off <= 0 || off >= static_cast<intptr_t>(OBJECT_BYTES) - 16) return nullptr;
-    auto* rb = static_cast<uint8_t*>(obj) + off;
-    // A RefBase starts with its own vtable pointer (in the same library) and its counters object.
-    uintptr_t rbv = *reinterpret_cast<uintptr_t*>(rb);
-    uintptr_t refs = *reinterpret_cast<uintptr_t*>(rb + sizeof(void*));
-    if (rbv < api.ac.lo || rbv >= api.ac.hi || refs == 0) return nullptr;
-    return rb;
+    if (!vptr || reinterpret_cast<uintptr_t>(vptr) < api.ac.lo || reinterpret_cast<uintptr_t>(vptr) >= api.ac.hi) gLayoutWhy = "vtable outside libaudioclient";
+    else {
+        intptr_t off = vptr[-3];
+        if (off <= 0 || off >= static_cast<intptr_t>(OBJECT_BYTES) - 16) gLayoutWhy = "virtual base offset out of range";
+        else if (isFreshRefBase(base + off)) return base + off;
+        else gLayoutWhy = "no RefBase at the virtual base offset";
+    }
+    // Phone makers (MIUI) change the class: find the RefBase by its counters pointing back at it. A virtual base sits
+    // at the end of the object, so the last match is it.
+    uint8_t* found = nullptr;
+    for (size_t off = sizeof(void*); off + 2 * sizeof(void*) <= OBJECT_BYTES; off += sizeof(void*)) {
+        uintptr_t v = *reinterpret_cast<uintptr_t*>(base + off);
+        if (v == 0) continue;
+        if (isFreshRefBase(base + off)) found = base + off;
+    }
+    if (found) LOGI("RefBase found by scan at +%zu (%s)", static_cast<size_t>(found - base), gLayoutWhy);
+    return found;
 }
 
 Track* openTrackWith(uint32_t rate, size_t frameCount, uint32_t flags, uint32_t format = AUDIO_FORMAT_PCM_32_BIT, bool withUid = false) {
@@ -239,7 +270,7 @@ Track* openTrackWith(uint32_t rate, size_t frameCount, uint32_t flags, uint32_t 
     api.ctor(mem, attribution);
     void* ref = refBaseOf(mem);
     if (!ref) {
-        LOGW("unexpected object layout: not used");   // left as is: freeing a half-known object is not safe
+        LOGW("unexpected object layout (%s): not used", gLayoutWhy);   // left as is: freeing a half-known object is not safe
         free(attribution);
         return nullptr;
     }
