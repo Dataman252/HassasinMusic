@@ -1,5 +1,7 @@
 package com.hassasin.music
 
+import androidx.compose.foundation.border
+
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
@@ -276,7 +278,7 @@ fun QualitySetupScreen(nav: Nav) {
                     if (Playback.state.value.current == null) item { Text("Play a song to see the check.", style = body(12.sp, color = C.TextMid)) }
                     item {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Chip("Audiophile settings", false) { nav.back(); nav.go(Route.SettingsPage("audio")) }
+                            Chip("Sound quality settings", false) { nav.back(); nav.go(Route.SettingsPage("audio")) }
                             Chip("Finish", true) { nav.back() }
                         }
                     }
@@ -429,26 +431,55 @@ private fun TestRow(kind: String, title: String, line: String) {
 
 // ---------------------------------------------------------------- The Audiophile page
 
-/** Settings → Audiophile: every control that touches sound quality, in signal order, file to ears. */
+/** Settings → Sound quality advanced controls are folded away until asked for; kept while the app runs. */
+var soundAdvancedOpen by androidx.compose.runtime.mutableStateOf(false)
+
+/**
+ * Settings → Sound quality: what the sound is doing now, where it goes, how to check it; the
+ * expert controls (DSD, headroom, filters, dither, test tones) fold away under Advanced.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 fun LazyListScope.audiophileItems(nav: Nav, s: AppSettings, ctx: Context) {
     item { PurityCard() }
+
+    item { Text("WHERE THE SOUND GOES", style = eyebrow(), modifier = Modifier.padding(top = 8.dp, start = 4.dp)) }
+    item { SettingRow("Output: ${Outputs.of(s.output).title}", "How the sound leaves the phone: Phone, Hi-Res, Direct, USB DAC or Battery saver") { RoundButton(I.Plug, "Output", { nav.go(Route.Sound(5)) }, 40.dp) } }
+    if (s.output == "hidirect") item {
+        SettingRow("Hi-Res Direct: reach the direct path", if (s.hiDirectUpsample) "Songs at a rate Android would mix are upsampled by the app (×2 or ×4, 64-bit sinc) to the lowest rate it sends direct" else "Off: such songs keep their rate and go through Android's mixer") {
+            Toggle(s.hiDirectUpsample, "Reach the direct path") { v -> AppState.update { it.copy(hiDirectUpsample = v) }; Playback.rebuildAudio("hi-res direct rates") }
+        }
+    }
+    item {
+        SettingRow("Direct Volume Control", if (s.dvc) "The app sets the volume in 64-bit; Android's stays at full. Now ${Dvc.label()}" else "Android sets the volume") {
+            Toggle(s.dvc, "Direct Volume Control") { v -> Dvc.enable(ctx, v) }
+        }
+    }
+    val mixer = AudioPathInfo.mixerRate(ctx)
+    item {
+        SettingRow("App resampler", if (s.appResampler) "Songs not at ${khz(mixer)} kHz are converted by the app, not by Android" else "Off: Android converts songs to its ${khz(mixer)} kHz mixer") {
+            Toggle(s.appResampler, "App resampler") { v -> AppState.update { it.copy(appResampler = v) }; Playback.rebuildAudio("app resampler") }
+        }
+    }
+
+    item { Text("CHECK", style = eyebrow(), modifier = Modifier.padding(top = 8.dp, start = 4.dp)) }
+    item { LabRow(nav) }
+    item { OutputChainCard() }
     item {
         SettingRow("Pure mode", if (Pure.isOn(s)) "On: EQ, effects, crossfade, ReplayGain and speed are off. Turn it off to bring them all back" else "Turn off everything that changes the sound in one tap (your settings are kept)") {
             Toggle(Pure.isOn(s), "Pure mode") { Pure.set(it) }
         }
     }
-    item { LabRow(nav) }
 
-    item { Text("1 · SOURCE", style = eyebrow(), modifier = Modifier.padding(top = 8.dp, start = 4.dp)) }
     item {
-        ChoiceRow("Crossfade", listOf(0, 2, 4, 6, 8, 12).map { it.toString() to (if (it == 0) "Off (gapless)" else "$it s") }, s.crossfadeSec.toString(),
-            "Off keeps songs gapless and untouched. Crossfade mixes the end of one song into the next.") { k -> AppState.update { it.copy(crossfadeSec = k.toInt()) } }
+        Box(
+            Modifier.fillMaxWidth().padding(top = 8.dp).height(48.dp).border(1.dp, C.TextMid.copy(alpha = 0.35f), RoundedCornerShape(16.dp)).clip(RoundedCornerShape(16.dp))
+                .clickable { soundAdvancedOpen = !soundAdvancedOpen },
+            contentAlignment = Alignment.Center,
+        ) { Text(if (soundAdvancedOpen) "Hide advanced  ▴" else "Advanced: DSD, headroom, filters, dither, test tones  ▾", style = body(13.sp, FontWeight.Bold, C.TextHi)) }
     }
-    item {
-        ChoiceRow("ReplayGain", listOf("off" to "Off", "track" to "Per song", "album" to "Per album"), s.replayGain,
-            "Evens out loudness by turning loud songs down (64-bit). Per album keeps the album's own dynamics. Off is bit-perfect.") { k -> AppState.update { it.copy(replayGain = k) } }
-    }
+    if (!soundAdvancedOpen) return
+
+    item { Text("SOURCE", style = eyebrow(), modifier = Modifier.padding(top = 8.dp, start = 4.dp)) }
     item {
         ChoiceRow("DSD files", listOf("dop" to "Native to USB DAC (DoP)", "pcm" to "Always convert to PCM"), s.dsdMode,
             if (s.dsdMode == "dop") "With the USB DAC output and EQ off, DSD goes to your DAC as DoP: the DSD bits arrive untouched and the DAC's DSD light comes on. Otherwise, or if the DAC refuses the rate, the app converts it to 24-bit PCM."
@@ -458,8 +489,8 @@ fun LazyListScope.audiophileItems(nav: Nav, s: AppSettings, ctx: Context) {
         SettingRow("Speed is ${s.speed}×", "Changing speed re-processes every sample") { Chip("Back to 1×", false) { AppState.update { it.copy(speed = 1f) }; Speed.apply() } }
     }
 
-    item { Text("2 · PROCESSING", style = eyebrow(), modifier = Modifier.padding(top = 8.dp, start = 4.dp)) }
-    item { SettingRow("Equalizer, correction & effects", if (Eq.anyEffect(s.sound, false)) "On: the sound is shaped in 64-bit" else "All off") { RoundButton(I.Eq, "Equalizer and effects", { nav.go(Route.Sound(0)) }, 40.dp) } }
+
+    item { Text("PROCESSING", style = eyebrow(), modifier = Modifier.padding(top = 8.dp, start = 4.dp)) }
     item {
         SettingRow("Headroom", "Lowers the level before EQ and effects so boosts cannot clip: ${"%+.0f".format(s.sound.fx.masterGainDb)} dB") {
             RoundButton(I.Minus, "Less level", { AppState.updateSound { it.copy(fx = it.fx.copy(masterGainDb = (it.fx.masterGainDb - 1).coerceAtLeast(-12.0))) }; SoundState.set(AppState.settings.value.sound) }, 36.dp)
@@ -473,13 +504,8 @@ fun LazyListScope.audiophileItems(nav: Nav, s: AppSettings, ctx: Context) {
         }
     }
 
-    item { Text("3 · CONVERSION", style = eyebrow(), modifier = Modifier.padding(top = 8.dp, start = 4.dp)) }
-    val mixer = AudioPathInfo.mixerRate(ctx)
-    item {
-        SettingRow("App resampler", if (s.appResampler) "Songs not at ${khz(mixer)} kHz are converted by the app, not by Android" else "Off: Android converts songs to its ${khz(mixer)} kHz mixer") {
-            Toggle(s.appResampler, "App resampler") { v -> AppState.update { it.copy(appResampler = v) }; Playback.rebuildAudio("app resampler") }
-        }
-    }
+
+    item { Text("CONVERSION", style = eyebrow(), modifier = Modifier.padding(top = 8.dp, start = 4.dp)) }
     if (s.appResampler) {
         item {
             ChoiceRow("Filter", listOf("sharp" to "Sharp", "steep" to "Steep", "soft" to "Soft", "minphase" to "Minimum phase"), s.resamplerFilter,
@@ -505,7 +531,6 @@ fun LazyListScope.audiophileItems(nav: Nav, s: AppSettings, ctx: Context) {
         }
     }
 
-    item { Text("4 · OUTPUT", style = eyebrow(), modifier = Modifier.padding(top = 8.dp, start = 4.dp)) }
     item {
         ChoiceRow("USB DAC: rates it lacks", listOf("auto" to "Nearest rate it has", "max" to "Upsample to its highest", "off" to "Leave to Android"), s.usbResample,
             when (s.usbResample) {
@@ -514,25 +539,14 @@ fun LazyListScope.audiophileItems(nav: Nav, s: AppSettings, ctx: Context) {
                 else -> "Songs at a rate the DAC lacks are converted by the app to its nearest higher rate, so nothing above the song is lost. Songs at rates it has stay bit-perfect."
             }) { k -> AppState.update { it.copy(usbResample = k) }; Playback.rebuildAudio("usb rates") }
     }
-    if (s.output == "hidirect") item {
-        SettingRow("Hi-Res Direct: reach the direct path", if (s.hiDirectUpsample) "Songs at a rate Android would mix are upsampled by the app (×2 or ×4, 64-bit sinc) to the lowest rate it sends direct" else "Off: such songs keep their rate and go through Android's mixer") {
-            Toggle(s.hiDirectUpsample, "Reach the direct path") { v -> AppState.update { it.copy(hiDirectUpsample = v) }; Playback.rebuildAudio("hi-res direct rates") }
-        }
-    }
-    item { SettingRow("Output: ${Outputs.of(s.output).title}", "How the sound leaves the phone: Phone, Hi-Res, Direct, USB DAC or Battery saver") { RoundButton(I.Plug, "Output", { nav.go(Route.Sound(5)) }, 40.dp) } }
-    item {
-        SettingRow("Direct Volume Control", if (s.dvc) "The app sets the volume in 64-bit; Android's stays at full. Now ${Dvc.label()}" else "Android sets the volume") {
-            Toggle(s.dvc, "Direct Volume Control") { v -> Dvc.enable(ctx, v) }
-        }
-    }
-    item { OutputChainCard() }
 
-    item { Text("5 · TEST YOUR SETUP", style = eyebrow(), modifier = Modifier.padding(top = 8.dp, start = 4.dp)) }
+    item { Text("TEST TONES", style = eyebrow(), modifier = Modifier.padding(top = 8.dp, start = 4.dp)) }
     item { Text("Played at a safe level. The music pauses while a test plays.", style = body(12.sp, color = C.TextMid), modifier = Modifier.padding(horizontal = 4.dp)) }
     item { TestRow("lr", "Left and right", "Noise bursts left, then right: check the channels are not swapped") }
     item { TestRow("polarity", "Polarity", "Alternates in phase and out of phase. In phase should sound centred and full") }
     item { TestRow("sweep", "Frequency sweep", "20 Hz to 20 kHz in 30 s: note where you stop hearing it") }
     item { TestRow("silence", "Noise floor", "20 s of digital silence: turn the volume up and listen for hiss. Turn it down before music") }
+
 
     item { Text("WHAT ANDROID DOES NOT ALLOW", style = eyebrow(), modifier = Modifier.padding(top = 8.dp, start = 4.dp)) }
     item {

@@ -119,6 +119,11 @@ class Nav {
     fun go(r: Route) { if (stack.last() != r) stack.add(r) }
     fun back(): Boolean = if (stack.size > 1) { stack.removeAt(stack.lastIndex); true } else false
     fun tab(r: Route) { stack.clear(); stack.add(Route.Home); if (r != Route.Home) stack.add(r) }
+    /** From the player back to the library screen it was opened from (folder, album, list), not its first page. */
+    fun toLibrary() {
+        while (stack.size > 1 && (stack.last() == Route.Player || stack.last().isSheet)) stack.removeAt(stack.lastIndex)
+        if (stack.last() == Route.Player) tab(Route.Home)
+    }
 }
 
 /** Status bar height in pixels, for the top fade. */

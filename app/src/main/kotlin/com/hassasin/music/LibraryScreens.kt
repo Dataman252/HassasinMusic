@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -414,16 +415,14 @@ fun SearchScreen(nav: Nav) {
 }
 
 
-/** Library tabs; remembered while the app runs. */
-private var libraryTab by androidx.compose.runtime.mutableIntStateOf(0)
+data class LibTab(val label: String, val icon: String, val kind: String)
 
-private data class LibTab(val label: String, val icon: String, val kind: String)
-
-/** In the order people reach for them: everything, what you just played, your favourites, then the rest. */
-private val LIB_TABS = listOf(
+/** Every library tab, in the default order; people arrange and hide them (Arrange). */
+val LIB_TABS = listOf(
     LibTab("All songs", I.Note, "all"), LibTab("Recently added", I.Plus, "recent"), LibTab("Recently played", I.Clock, "played"),
     LibTab("Most played", I.Chart, "most"), LibTab("Hi-Res", I.HiRes, "hires"), LibTab("Albums", I.Album, "albums"),
     LibTab("Artists", I.Artist, "artists"), LibTab("Playlists", I.Playlist, "playlists"), LibTab("Folders", I.Folder, "folders"), LibTab("Top rated", I.Star, "top"),
+    LibTab("Genres", I.Genre, "genres"),
 )
 
 /**
@@ -431,6 +430,7 @@ private val LIB_TABS = listOf(
  * the chosen tab. Switching tabs cross-fades the list; albums and artists open their own pages.
  */
 @Composable
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 fun LibraryHub(nav: Nav) {
     val lib by AppState.library.collectAsState()
     val stats by AppState.stats.collectAsState()
@@ -438,6 +438,9 @@ fun LibraryHub(nav: Nav) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var refreshing by remember { mutableStateOf(false) }
+    val set by AppState.settings.collectAsState()
+    val vis = remember(set.libraryTabs, set.hiddenTabs) { LibTabs.visible(set) }
+    val curKind = vis.firstOrNull { it.kind == set.libraryTab }?.kind ?: vis.first().kind
     Backdrop(Color(0xFF1B1F4A), Color(0xFF3D5BFF)) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -467,13 +470,15 @@ fun LibraryHub(nav: Nav) {
             }
             UpdateBanner(Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                itemsIndexed(LIB_TABS) { i, t ->
-                    val on = i == libraryTab
+                items(vis, key = { it.kind }) { t ->
+                    val on = t.kind == curKind
                     val shape = RoundedCornerShape(20.dp)
                     Row(
                         Modifier.height(40.dp)
                             .then(if (on) Modifier.amberSelected(shape) else Modifier.raised(shape, 4.dp))
-                            .clip(shape).clickable { libraryTab = i }.padding(horizontal = 14.dp),
+                            .clip(shape)
+                            .combinedClickable(onClick = { AppState.update { it.copy(libraryTab = t.kind) } }, onLongClick = { Arrange.open = true })
+                            .padding(horizontal = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Ico(t.icon, if (on) C.AmberText else C.TextMid, 15.dp)
@@ -481,17 +486,30 @@ fun LibraryHub(nav: Nav) {
                         Text(t.label, style = body(13.sp, FontWeight.Bold, if (on) C.AmberText else C.TextHi))
                     }
                 }
+                item(key = "arrange") {
+                    val shape = RoundedCornerShape(20.dp)
+                    Row(
+                        Modifier.height(40.dp).border(1.dp, C.Amber.copy(alpha = 0.45f), shape).clip(shape)
+                            .clickable { Arrange.open = true }.padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Ico(I.Pencil, C.AmberText, 14.dp)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Arrange", style = body(13.sp, FontWeight.Bold, C.AmberText))
+                    }
+                }
             }
             androidx.compose.animation.AnimatedContent(
-                targetState = libraryTab,
+                targetState = curKind,
                 transitionSpec = {
-                    (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220)) + androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(260)) { if (targetState > initialState) it / 10 else -it / 10 }) togetherWith
+                    val dir = vis.indexOfFirst { it.kind == targetState } - vis.indexOfFirst { it.kind == initialState }
+                    (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220)) + androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(260)) { if (dir > 0) it / 10 else -it / 10 }) togetherWith
                         androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(140))
                 },
                 modifier = Modifier.weight(1f),
                 label = "library tab",
             ) { tab ->
-                when (LIB_TABS[tab].kind) {
+                when (tab) {
                     "playlists" -> PlaylistsList(nav)
                     "albums" -> LazyVerticalGrid(
                         GridCells.Adaptive(150.dp), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 24.dp),
@@ -499,8 +517,9 @@ fun LibraryHub(nav: Nav) {
                     ) { items(lib.albums, key = { it.key }) { a -> AlbumCard(a, 158.dp) { nav.go(Route.AlbumDetail(a.key)) } } }
                     "artists" -> GroupList(nav, "artists", lib)
                     "folders" -> FolderTab(nav, lib)
+                    "genres" -> GroupList(nav, "genres", lib)
                     else -> {
-                        val kind = LIB_TABS[tab].kind
+                        val kind = tab
                         val sort = AppState.settings.collectAsState().value.let { it.songSort + it.songSortDesc }
                         val tracks = remember(lib, stats, kind, sort) { tracksFor(kind, "", lib, stats) }
                         androidx.compose.runtime.LaunchedEffect(tracks) { Select.pool = tracks }
@@ -528,6 +547,7 @@ fun LibraryHub(nav: Nav) {
                 }
             }
         }
+        if (Arrange.open) ArrangeTabs()
     }
 }
 
@@ -537,6 +557,7 @@ internal fun GroupList(nav: Nav, kind: String, lib: LibraryData) {
     val groups: List<Pair<String, Int>> = remember(lib.tracks, kind) {
         when (kind) {
             "artists" -> lib.tracks.flatMap { t -> Library.splitArtists(t.artist).map { it to t } }.groupBy({ it.first }, { it.second }).map { it.key to it.value.size }
+            "genres" -> lib.tracks.filter { it.genre.isNotBlank() }.groupBy { it.genre }.map { it.key to it.value.size }
             else -> lib.tracks.groupBy { it.folder }.map { it.key to it.value.size }
         }.sortedBy { it.first.lowercase(Locale.ROOT) }
     }
@@ -548,7 +569,7 @@ internal fun GroupList(nav: Nav, kind: String, lib: LibraryData) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.size(44.dp).raised(RoundedCornerShape(14.dp), 5.dp), contentAlignment = Alignment.Center) {
-                    Ico(if (kind == "artists") I.Artist else I.Folder, C.AmberText, 20.dp)
+                    Ico(when (kind) { "artists" -> I.Artist; "genres" -> I.Genre; else -> I.Folder }, C.AmberText, 20.dp)
                 }
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {

@@ -111,20 +111,23 @@ private fun SheetBody(nav: Nav, t: Track, close: () -> Unit) {
             }
         }
 
-        // Song actions, then app places: two rows of four.
-        val actions = listOf(
+        // "This song" actions, then "Go to" app places, each under its own label.
+        val songActs = listOf(
             Triple(I.Album, "Album") { go(Route.AlbumDetail(t.albumKey)) },
             Triple(I.Artist, "Artist") { if (t.artist.isNotBlank()) LyricsRepo.mainArtist(t.artist).let { a -> go(Route.Tracks(a, "artist", a)) } },
             Triple(I.Playlist, "Add to playlist") { close(); AddToPlaylist.songs = listOf(t) },
             Triple(I.Note, "Edit tags") { go(Route.EditTags(t.id)) },
             Triple(I.Image, "Change cover") { go(Route.FixArt(album?.key ?: t.albumKey)) },
+        )
+        val placeActs = listOf(
             Triple(I.Library, "Playlists") { go(Route.Playlists) },
-            Triple(I.HiRes, "Audiophile") { go(Route.SettingsPage("audio")) },
+            Triple(I.HiRes, "Sound quality") { go(Route.SettingsPage("audio")) },
             Triple(I.Settings, "Settings") { go(Route.Settings) },
         )
-        actions.chunked(4).forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { (icon, label, act) ->
+        listOf("THIS SONG" to songActs, "GO TO" to placeActs).forEach { (head, acts) ->
+            Text(head, style = mono(10.sp, FontWeight.Bold, C.TextMid), modifier = Modifier.padding(start = 4.dp, top = 4.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                acts.forEach { (icon, label, act) ->
                     Column(
                         Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).clickable(onClick = act).padding(vertical = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -136,7 +139,6 @@ private fun SheetBody(nav: Nav, t: Track, close: () -> Unit) {
                 }
             }
         }
-
         // Speed (with pitch) on one line of chips.
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

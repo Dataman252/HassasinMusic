@@ -369,17 +369,18 @@ private fun FixArtList(nav: Nav, lib: LibraryData) {
 }
 
 /** One settings page and what it holds, for the section list and the search. */
-private data class SettingsSection(val key: String, val title: String, val about: String, val icon: String, val words: List<String>)
+private data class SettingsSection(val key: String, val title: String, val about: String, val icon: String, val words: List<String>, val group: String, val go: Route? = null)
 
+/** Settings in 3 groups, each setting in one place only. */
 private val SECTIONS = listOf(
-    SettingsSection("audio", "Audiophile", "Purity check, pure mode, resampler filter, dither, test tones", I.HiRes, listOf("Audiophile", "Bit-perfect", "Purity", "Pure mode", "Test my setup", "Best sound setup", "Setup", "DAC test", "Upsampling", "Rates", "Resampler filter", "Minimum phase", "Dither", "Bit depth", "Headroom", "Limiter", "Test tones", "Left and right", "Polarity", "Frequency sweep", "Noise floor")),
-    SettingsSection("look", "Look", "Theme, visualizer, seek bar, cover", I.Image, listOf("Look", "Glow", "Soft", "Flow", "Theme", "Visualizer", "Seek bar", "Cover on song change", "Cover animation", "Cover sharpness")),
-    SettingsSection("playback", "Playback", "Crossfade, ReplayGain, headphones", I.Play, listOf("Crossfade", "ReplayGain", "Loudness", "Resume with headphones", "Shortest song", "Gapless")),
-    SettingsSection("sound", "Sound & output", "Output, DVC, resampler, EQ", I.Eq, listOf("Output", "USB DAC", "Bit-perfect", "Direct Volume Control", "DVC", "Volume", "App resampler", "Resampling", "Equalizer", "Effects", "Output chain", "Battery")),
-    SettingsSection("lyrics", "Lyrics & covers", "Online look-ups, Hinglish, album pictures", I.Lyrics, listOf("Lyrics online", "Hinglish", "Album art online", "Covers from Apple", "Album pictures", "Fix covers", "Wi-Fi only")),
-    SettingsSection("library", "Library", "Folders, playlists, reading the library", I.Library, listOf("Music folders", "Hidden folders", "Read the library again", "Refresh", "Playlists")),
-    SettingsSection("lock", "Lock screen & notification", "Lock screen player, notification card, widget", I.Clock, listOf("Lock screen player", "Notification player", "Second line", "Live lyrics", "Notification buttons", "Widget")),
-    SettingsSection("about", "About", "Updates, what's new, help improve, credits", I.Star, listOf("Updates", "What's new", "Changelog", "Help improve", "Diagnostics", "Report", "Share the app", "Support the developer", "Credits")),
+    SettingsSection("audio", "Sound quality", "Output, Hi-Res Direct, test my setup", I.HiRes, listOf("Sound quality", "Audiophile", "Output", "Hi-Res Direct", "USB DAC", "Bit-perfect", "Purity", "Pure mode", "Test my setup", "Best sound setup", "DAC test", "Direct Volume Control", "DVC", "Volume", "App resampler", "Resampling", "Upsampling", "Rates", "Resampler filter", "Minimum phase", "Dither", "Bit depth", "Headroom", "Limiter", "DSD", "Output chain", "Battery", "Test tones", "Left and right", "Polarity", "Frequency sweep", "Noise floor"), "SOUND"),
+    SettingsSection("fx", "Equalizer & effects", "EQ, bass, earphone tuning, effects", I.Eq, listOf("Equalizer", "EQ", "Bass", "Tone", "Tuning", "Effects", "Earphones", "AutoEQ", "Earphone correction"), "SOUND", Route.Sound(0)),
+    SettingsSection("playback", "Playback", "Gapless, crossfade, ReplayGain", I.Play, listOf("Crossfade", "Gapless", "ReplayGain", "Loudness", "Resume with headphones", "Shortest song"), "SOUND"),
+    SettingsSection("library", "Library", "Music folders, tab order, refresh", I.Folder, listOf("Library tabs", "Arrange tabs", "Tab order", "Music folders", "Hidden folders", "Read the library again", "Refresh", "Playlists"), "LIBRARY & LOOK"),
+    SettingsSection("look", "Look", "Theme, visualizer, seek bar, cover", I.Image, listOf("Look", "Glow", "Soft", "Flow", "Theme", "Visualizer", "Seek bar", "Cover on song change", "Cover animation", "Cover sharpness"), "LIBRARY & LOOK"),
+    SettingsSection("lyrics", "Lyrics & covers", "Find online, Hinglish, Wi-Fi only", I.Lyrics, listOf("Lyrics online", "Hinglish", "Album art online", "Covers from Apple", "Album pictures", "Fix covers", "Wi-Fi only"), "LIBRARY & LOOK"),
+    SettingsSection("lock", "Lock screen & notification", "Lock player, buttons, widget", I.Phone, listOf("Lock screen player", "Notification player", "Second line", "Live lyrics", "Notification buttons", "Widget"), "LIBRARY & LOOK"),
+    SettingsSection("about", "Help & about", "Tour, what's new, updates, support", I.Star, listOf("Take the tour", "Updates", "What's new", "Changelog", "Help improve", "Diagnostics", "Report", "Share the app", "Support the developer", "Credits"), "APP"),
 )
 
 @Composable
@@ -400,25 +401,27 @@ fun SettingsScreen(nav: Nav) {
                 }
             }
             if (query.isBlank()) {
-                SECTIONS.forEach { sec ->
-                    item {
-                        // Audiophile stands out: the place for the best sound, first and lit in the accent.
-                        val star = sec.key == "audio"
-                        val shape = RoundedCornerShape(if (star) 20.dp else 16.dp)
-                        Row(
-                            Modifier.fillMaxWidth().then(if (star) Modifier.amberSelected(shape) else Modifier.raised()).clip(shape).clickable { nav.go(Route.SettingsPage(sec.key)) }.padding(if (star) 18.dp else 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(Modifier.size(if (star) 46.dp else 38.dp).clip(RoundedCornerShape(12.dp)).background(if (star) C.Amber else C.Amber.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
-                                Ico(sec.icon, if (star) C.OnAccent else C.AmberText, if (star) 24.dp else 20.dp)
+                SECTIONS.groupBy { it.group }.forEach { (group, secs) ->
+                    item { Text(group, style = mono(11.sp, FontWeight.Bold, C.TextMid), modifier = Modifier.padding(start = 4.dp, top = 8.dp)) }
+                    secs.forEach { sec ->
+                        item {
+                            // Sound quality stands out: the place for the best sound, lit in the accent.
+                            val star = sec.key == "audio"
+                            val shape = RoundedCornerShape(if (star) 20.dp else 16.dp)
+                            Row(
+                                Modifier.fillMaxWidth().then(if (star) Modifier.amberSelected(shape) else Modifier.raised()).clip(shape).clickable { nav.go(sec.go ?: Route.SettingsPage(sec.key)) }.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(Modifier.size(if (star) 44.dp else 38.dp).clip(RoundedCornerShape(12.dp)).background(if (star) C.Amber else C.Amber.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+                                    Ico(sec.icon, if (star) C.OnAccent else C.AmberText, if (star) 22.dp else 20.dp)
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(sec.title, style = body(if (star) 16.sp else 15.sp, FontWeight.Bold))
+                                    Text(sec.about, style = body(12.sp, color = if (star) C.TextHi.copy(alpha = 0.8f) else C.TextMid))
+                                }
+                                Text("›", style = body(22.sp, color = if (star) C.AmberText else C.TextLow))
                             }
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                if (star) Text("FOR THE BEST SOUND", style = mono(10.sp, FontWeight.Bold, C.AmberText))
-                                Text(sec.title, style = if (star) display(19.sp) else body(15.sp, FontWeight.Bold))
-                                Text(sec.about, style = body(12.sp, color = if (star) C.TextHi.copy(alpha = 0.8f) else C.TextMid))
-                            }
-                            Text("›", style = body(22.sp, color = if (star) C.AmberText else C.TextLow))
                         }
                     }
                 }
@@ -429,7 +432,7 @@ fun SettingsScreen(nav: Nav) {
                 hits.forEach { (word, sec) ->
                     item {
                         Row(
-                            Modifier.fillMaxWidth().raised().clip(RoundedCornerShape(14.dp)).clickable { nav.go(Route.SettingsPage(sec.key)) }.padding(horizontal = 14.dp, vertical = 12.dp),
+                            Modifier.fillMaxWidth().raised().clip(RoundedCornerShape(14.dp)).clickable { nav.go(sec.go ?: Route.SettingsPage(sec.key)) }.padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(Modifier.weight(1f)) {
@@ -514,24 +517,6 @@ fun SettingsPageScreen(nav: Nav, key: String) {
                     }
                     item { Text("Speed, pitch and the sleep timer are in the player's ⋯ menu.", style = body(12.sp, color = C.TextLow), modifier = Modifier.padding(horizontal = 4.dp)) }
                 }
-                "sound" -> {
-                    item { SettingRow("Test my setup", "Tests the DAC, earphones, Bluetooth or speaker in use and sets the app up for it") { RoundButton(I.Plug, "Test my setup", { nav.go(Route.QualitySetup) }, 40.dp) } }
-                    item { SettingRow("Audiophile", "Every quality control in one place, with a purity check and test tones") { RoundButton(I.Eq, "Audiophile", { nav.go(Route.SettingsPage("audio")) }, 40.dp) } }
-                    item { SettingRow("Output", "How the sound leaves the phone, and the output chain") { RoundButton(I.Plug, "Output", { nav.go(Route.Sound(5)) }, 40.dp) } }
-                    item { SettingRow("Equalizer & effects", "EQ, bass and tone, tuning, effects, earphone correction") { RoundButton(I.Eq, "Equalizer and effects", { nav.go(Route.Sound(0)) }, 40.dp) } }
-                    item {
-                        SettingRow(
-                            "Direct Volume Control (DVC)",
-                            if (s.dvc) "The app sets the volume in 64-bit; Android's media volume stays at maximum. Volume keys: ${Dvc.label()}"
-                            else "Let the app control the volume in 64-bit instead of Android (cleaner, more EQ headroom)",
-                        ) { Toggle(s.dvc, "Direct Volume Control") { v -> Dvc.enable(ctx, v) } }
-                    }
-                    item {
-                        SettingRow("App resampler", if (s.appResampler) "Songs are converted to the phone's ${AudioPathInfo.mixerRate(ctx) / 1000} kHz in the app (48-tap sinc, 64-bit), so Android does not resample" else "Use the app's high-quality converter instead of Android's when a song's rate differs from the phone's") {
-                            Toggle(s.appResampler, "App resampler") { v -> AppState.update { it.copy(appResampler = v) }; Playback.rebuildAudio("app resampler") }
-                        }
-                    }
-                }
                 "audio" -> audiophileItems(nav, s, ctx)
                 "lyrics" -> {
                     item { SettingRow("Find lyrics online", "From LRCLIB, when the file has none") { Toggle(s.autoLyrics, "Find lyrics online") { on -> AppState.update { it.copy(autoLyrics = on) } } } }
@@ -542,6 +527,11 @@ fun SettingsPageScreen(nav: Nav, key: String) {
                     item { SettingRow("Online on Wi-Fi only", "No art or lyrics look-ups on mobile data") { Toggle(s.onlineOnWifiOnly, "Online on Wi-Fi only") { on -> AppState.update { it.copy(onlineOnWifiOnly = on) } } } }
                 }
                 "library" -> {
+                    item {
+                        SettingRow("Library tabs", LibTabs.visible(s).joinToString(", ") { it.label }) {
+                            RoundButton(I.Pencil, "Arrange library tabs", { nav.tab(Route.Home); Arrange.open = true }, 40.dp)
+                        }
+                    }
                     item { SettingRow("Music folders", if (s.musicFolders.isEmpty()) "Playing from every folder" else "Playing from ${s.musicFolders.size} chosen folder${if (s.musicFolders.size == 1) "" else "s"}") { RoundButton(I.Folder, "Music folders", { nav.go(Route.Folders) }, 40.dp) } }
                     item { SettingRow("Hidden folders", s.hiddenFolders.joinToString(", ")) {} }
                     item {
@@ -561,7 +551,6 @@ fun SettingsPageScreen(nav: Nav, key: String) {
                     item { UpdateRow() }
                     item { HelpImproveRow() }
                     item { SettingRow("Take the tour", "A 30-second walk around the player") { RoundButton(I.Play, "Take the tour", { nav.tab(Route.Player); Tour.start() }, 40.dp) } }
-                    item { SettingRow("Test my setup", "Test what is connected and set the app up for it") { RoundButton(I.Plug, "Test my setup", { nav.go(Route.QualitySetup) }, 40.dp) } }
                     item { SettingRow("What's new", "Changes in every version") { RoundButton(I.Star, "What's new", { nav.go(Route.Credits) }, 40.dp) } }
                     item { SettingRow("Share the app", "Send friends the download link") { RoundButton(I.Share, "Share the app", { ShareApp.share(ctx) }, 40.dp) } }
                     item { SettingRow("Support the developer", "A coffee by UPI keeps new versions coming") { RoundButton(I.Star, "Support the developer", { Donate.showing = true }, 40.dp) } }

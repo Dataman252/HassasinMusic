@@ -71,6 +71,14 @@ data class AppSettings(
     val songSort: String = "auto",
     /** Reverse the chosen order (Z → A, oldest first, shortest first…). */
     val songSortDesc: Boolean = false,
+    /** Library tab order (kinds); empty = the default order. New tabs are added at the end. */
+    val libraryTabs: List<String> = emptyList(),
+    /** Library tabs the person hid. */
+    val hiddenTabs: List<String> = listOf("genres"),
+    /** The library tab open last time. */
+    val libraryTab: String = "all",
+    /** The folder open in Library → Folders (tree view); empty = the storages. */
+    val folderPath: String = "",
     /** Folders tab: true = storages and a folder tree, false = one flat list. */
     val folderTree: Boolean = true,
     /** Play music only from these folders (empty = every folder). */

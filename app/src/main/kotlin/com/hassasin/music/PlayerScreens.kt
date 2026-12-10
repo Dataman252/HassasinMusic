@@ -214,7 +214,7 @@ internal fun SoftDisc(bmp: android.graphics.Bitmap?, side: androidx.compose.ui.u
 private fun SongName(nav: Nav, t: Track, album: Album?, rating: Int, st: PlayState, settings: AppSettings, flow: Boolean) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            GlassCircle(I.Down, "Library") { nav.tab(Route.Home) }
+            GlassCircle(I.Down, "Library") { nav.toLibrary() }
             androidx.compose.animation.AnimatedContent(
                 targetState = t,
                 modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
@@ -973,7 +973,7 @@ private fun Modifier.playerSwipes(nav: Nav): Modifier = pointerInput(nav) {
             val v = tracker.calculateVelocity().y
             val th = 56.dp.toPx(); val fling = 900.dp.toPx()
             when {
-                total < -th || (v < -fling && total < 0) -> nav.tab(Route.Home)
+                total < -th || (v < -fling && total < 0) -> nav.toLibrary()
                 total > th || (v > fling && total > 0) -> nav.go(Route.Settings)
             }
         },

@@ -130,6 +130,12 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.17.0" to listOf(
+            "Arrange the library tabs your way: hold any tab (or tap Arrange) and drag tabs into your order. No dragging needed either: tap a tab and use Earlier / Later. × hides tabs you never use; a new Genres tab waits there to be added. The tab you had open is kept after a restart",
+            "Settings are simpler: 8 places in 3 groups (Sound, Library & look, App), each setting in one place only. Audiophile and Sound & output are now one Sound quality page: what you hear now, where it goes and how to check it, with the expert controls folded under Advanced",
+            "The song menu (⋯) is split into This song and Go to",
+            "The library remembers where you were: the player's Library button goes back to the folder, album or list you played from, and after the app is closed it opens on the same tab and folder again",
+        ),
         "0.16.1" to listOf(
             "Folders now open by storage, like USB Audio Player Pro: Internal storage, SD card and USB drive each have their own card, then you browse the real folder tree with a path bar. Play or Shuffle takes the whole folder with its subfolders; back goes up one folder. The List chip brings back the old flat list",
             "Settings → Music folders is grouped by storage too",

@@ -94,8 +94,10 @@ private fun childrenOf(tracks: List<Track>, parent: String): List<Node> {
 
 private fun under(tracks: List<Track>, p: String) = tracks.filter { it.folder == p || it.folder.startsWith("$p/") }
 
-/** The open folder in the Folders tree (null = the list of storages); kept while the app runs. */
-private var folderPath by mutableStateOf<String?>(null)
+/** The open folder in the Folders tree (null = the list of storages); saved, so it survives a restart. */
+private var folderPath: String?
+    get() = AppState.settings.value.folderPath.ifBlank { null }
+    set(v) { AppState.update { it.copy(folderPath = v.orEmpty()) } }
 
 /**
  * Folders, the USB Audio Player Pro way: first the storages (Internal storage, SD card, USB drive),
@@ -103,8 +105,9 @@ private var folderPath by mutableStateOf<String?>(null)
  */
 @Composable
 fun FolderTab(nav: Nav, lib: LibraryData) {
-    val tree = AppState.settings.collectAsState().value.folderTree
-    val p = folderPath
+    val set = AppState.settings.collectAsState().value
+    val tree = set.folderTree
+    val p = set.folderPath.ifBlank { null }
     BackHandler(enabled = tree && p != null) { folderPath = up(p!!) }
     Column {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
