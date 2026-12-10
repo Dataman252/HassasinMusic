@@ -184,6 +184,7 @@ fun CategoryScreen(nav: Nav, kind: String) {
                     GridCells.Adaptive(150.dp), contentPadding = PaddingValues(20.dp),
                     horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) { items(lib.albums, key = { it.key }) { a -> AlbumCard(a, 158.dp) { nav.go(Route.AlbumDetail(a.key)) } } }
+                "folders" -> FolderTab(nav, lib)
                 else -> {
                     val groups: List<Pair<String, Int>> = remember(lib.tracks, kind) {
                         when (kind) {
@@ -205,7 +206,7 @@ fun CategoryScreen(nav: Nav, kind: String) {
                                 Spacer(Modifier.width(14.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(label, style = body(15.sp, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(if (kind == "folders") name.removePrefix("/storage/emulated/0/") else "$n song${if (n == 1) "" else "s"}", style = body(12.sp, color = C.TextMid), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(if (kind == "folders") Storages.pretty(name) else "$n song${if (n == 1) "" else "s"}", style = body(12.sp, color = C.TextMid), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                                 Text("$n", style = mono(12.sp))
                             }
@@ -270,7 +271,7 @@ private fun tracksDefault(kind: String, arg: String, lib: LibraryData, stats: Ma
 
 /** "Sort: Title ▾": one order for every song list (ranked lists keep theirs). */
 @Composable
-private fun SortChip() {
+internal fun SortChip() {
     val set = AppState.settings.collectAsState().value
     val now = set.songSort
     val (up, down) = sortDirections(now)
@@ -298,7 +299,7 @@ private fun SortChip() {
 }
 
 @Composable
-private fun PlayShuffleRow(tracks: List<Track>) {
+internal fun PlayShuffleRow(tracks: List<Track>) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         val shape = RoundedCornerShape(24.dp)
         Row(
@@ -497,7 +498,7 @@ fun LibraryHub(nav: Nav) {
                         horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(18.dp),
                     ) { items(lib.albums, key = { it.key }) { a -> AlbumCard(a, 158.dp) { nav.go(Route.AlbumDetail(a.key)) } } }
                     "artists" -> GroupList(nav, "artists", lib)
-                    "folders" -> GroupList(nav, "folders", lib)
+                    "folders" -> FolderTab(nav, lib)
                     else -> {
                         val kind = LIB_TABS[tab].kind
                         val sort = AppState.settings.collectAsState().value.let { it.songSort + it.songSortDesc }
@@ -532,7 +533,7 @@ fun LibraryHub(nav: Nav) {
 
 /** Artists or folders as a list; each opens its songs. */
 @Composable
-private fun GroupList(nav: Nav, kind: String, lib: LibraryData) {
+internal fun GroupList(nav: Nav, kind: String, lib: LibraryData) {
     val groups: List<Pair<String, Int>> = remember(lib.tracks, kind) {
         when (kind) {
             "artists" -> lib.tracks.flatMap { t -> Library.splitArtists(t.artist).map { it to t } }.groupBy({ it.first }, { it.second }).map { it.key to it.value.size }
@@ -552,7 +553,7 @@ private fun GroupList(nav: Nav, kind: String, lib: LibraryData) {
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(label, style = body(15.sp, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(if (kind == "folders") name.removePrefix("/storage/emulated/0/") else "$n song${if (n == 1) "" else "s"}", style = body(12.sp, color = C.TextMid), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(if (kind == "folders") Storages.pretty(name) else "$n song${if (n == 1) "" else "s"}", style = body(12.sp, color = C.TextMid), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Text("$n", style = mono(12.sp))
             }

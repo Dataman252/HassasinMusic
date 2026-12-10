@@ -181,7 +181,8 @@ data class LibraryData(
 /** Settings, library and statistics shared by every screen. */
 object AppState {
     private const val TAG = "AppState"
-    private lateinit var appContext: Context
+    lateinit var appContext: Context
+        private set
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     private val _settings = MutableStateFlow(AppSettings())

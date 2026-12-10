@@ -357,7 +357,16 @@ fun FoldersScreen(nav: Nav) {
                 Chip("All folders", chosen.isEmpty()) { chosen = emptyList() }
             }
             LazyColumn(contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(lib.allFolders) { folder ->
+                lib.allFolders.groupBy { Storages.rootOf(it) }.toList().sortedBy { if (Storages.vol(it.first).kind == "internal") 0 else 1 }.forEach { (root, folders) ->
+                item(key = "h:$root") {
+                    val v = Storages.vol(root)
+                    Row(Modifier.padding(top = 8.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Ico(Storages.icon(v.kind), C.AmberText, 18.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text(v.name, style = body(14.sp, FontWeight.Bold, C.AmberText))
+                    }
+                }
+                items(folders, key = { it }) { folder ->
                     val on = folder in chosen
                     Row(
                         Modifier.fillMaxWidth().raised(RoundedCornerShape(16.dp), 4.dp).clip(RoundedCornerShape(16.dp))
@@ -368,10 +377,11 @@ fun FoldersScreen(nav: Nav) {
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(folder.substringAfterLast('/'), style = body(14.sp, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(folder.removePrefix("/storage/emulated/0/"), style = body(11.sp, color = C.TextMid), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(folder.removePrefix(root).trimStart('/').ifBlank { "(top folder)" }, style = body(11.sp, color = C.TextMid), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         Toggle(on, folder) { chosen = if (it) chosen + folder else chosen - folder }
                     }
+                }
                 }
             }
         }

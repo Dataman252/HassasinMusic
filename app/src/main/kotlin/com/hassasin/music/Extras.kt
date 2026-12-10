@@ -130,6 +130,10 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.16.1" to listOf(
+            "Folders now open by storage, like USB Audio Player Pro: Internal storage, SD card and USB drive each have their own card, then you browse the real folder tree with a path bar. Play or Shuffle takes the whole folder with its subfolders; back goes up one folder. The List chip brings back the old flat list",
+            "Settings → Music folders is grouped by storage too",
+        ),
         "0.16.0" to listOf(
             "New output: Chip FLAC. FLAC is played by Android's own player, the way Sony's player does it, so phones that can hand FLAC to their audio chip (Xiaomi and POCO, most Qualcomm phones) decode it there at the song's own rate, past the 48 kHz mixer. Queue, notification, lyrics and seeking work as usual; app effects, the visualizer and app volume pause for FLAC songs",
         ),
