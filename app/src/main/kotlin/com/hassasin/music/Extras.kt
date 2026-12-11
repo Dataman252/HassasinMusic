@@ -130,6 +130,9 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.19.10" to listOf(
+            "3D layers editor: Reach for Text only and Magic. Slide it wider to take in more shades of the letter colours (or more around what you tapped with Magic: softer edges of a person, more of a colour patch) and the parts that were left out fill in; slide it tighter to keep less. The cut updates as you slide",
+        ),
         "0.19.9" to listOf(
             "3D layers editor: Text only handles lettering in several colours. It finds the main colours inside your loop and picks every one that sits on the words (two-tone titles, outlines and shadows included). Letter colours shows them as swatches, most used first: tap one to count it as letters or leave it out, and the cut updates",
         ),

@@ -82,6 +82,7 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.segmentation.subject.SubjectSegmentation
 import com.google.mlkit.vision.segmentation.subject.SubjectSegmenterOptions
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -212,11 +213,15 @@ object CoverEdits {
         return FloatArray(N * N) { refined[it] * near[it] }
     }
 
+    /** A Magic selection: the subject finder's confidence (when a person or thing was tapped) or a colour patch, at a [reach]. */
+    class MagicCut(val mask: FloatArray, internal val conf: FloatArray?, internal val x: Int, internal val y: Int, val reach: Float)
+
     /**
      * Tap to select: the person or thing under the finger, whole (the subject finder, one mask per subject);
-     * otherwise the patch of similar colour around the finger (a magic wand), [tol] = how different a colour may be.
+     * otherwise the patch of similar colour around the finger (a magic wand). [reach] widens (+) or tightens (−) it:
+     * for a subject it takes in less certain edges, for a colour patch it lets in colours further from the one tapped.
      */
-    fun magic(px: IntArray, x: Int, y: Int, tol: Float): FloatArray {
+    fun magic(px: IntArray, x: Int, y: Int, reach: Float): MagicCut {
         runCatching {
             val bmp = Bitmap.createBitmap(px, N, N, Bitmap.Config.ARGB_8888)
             val seg = SubjectSegmentation.getClient(
@@ -232,13 +237,28 @@ object CoverEdits {
                 cm.rewind()
                 val m = FloatArray(N * N)
                 for (k in 0 until w * h) { val yy = sy + k / w; val xx = sx + k % w; val v = cm.get(); if (yy in 0 until N && xx in 0 until N) m[yy * N + xx] = v }
-                if (m[y * N + x] > 0.5f) return CoverLayers.refine(px, m, N, N)
+                if (m[y * N + x] > 0.5f) return MagicCut(fromConf(px, m, reach), m, x, y, reach)
             }
         }.onFailure { Log.w(TAG, "magic: ${it.message}") }
-        // Magic wand: grow from the finger while the colour stays close to where it started.
+        return MagicCut(flood(px, x, y, 32f + reach), null, x, y, reach)
+    }
+
+    /** The same Magic tap at another reach (no new search). */
+    fun remagic(px: IntArray, c: MagicCut, reach: Float): MagicCut =
+        MagicCut(if (c.conf != null) fromConf(px, c.conf, reach) else flood(px, c.x, c.y, 32f + reach), c.conf, c.x, c.y, reach)
+
+    private fun fromConf(px: IntArray, conf: FloatArray, reach: Float): FloatArray {
+        val cut = (0.5f - reach / 180f).coerceIn(0.06f, 0.92f)
+        val m = FloatArray(N * N) { ((conf[it] - cut) / 0.2f + 0.5f).coerceIn(0f, 1f) }
+        return CoverLayers.refine(px, m, N, N)
+    }
+
+    /** Magic wand: grow from the finger while the colour stays within [tol] of where it started. */
+    private fun flood(px: IntArray, x: Int, y: Int, tol: Float): FloatArray {
         val seed = px[y * N + x]
         val sr = (seed shr 16) and 0xFF; val sg = (seed shr 8) and 0xFF; val sb = seed and 0xFF
-        val lim = tol * tol * 3
+        val t = max(4f, tol)
+        val lim = t * t * 3
         val m = FloatArray(N * N)
         val q = IntArray(N * N); var head = 0; var tail = 0
         q[tail++] = y * N + x; m[y * N + x] = 1f
@@ -263,7 +283,7 @@ object CoverEdits {
      */
     class TextCut(
         val mask: FloatArray, val readWords: Boolean, val like: FloatArray,
-        val colors: List<Int>, val shares: List<Float>, val sel: Set<Int>,
+        val colors: List<Int>, val shares: List<Float>, val sel: Set<Int>, val reach: Float,
         internal val poly: FloatArray, internal val bounds: IntArray, internal val ground: List<Int>, internal val words: List<android.graphics.Rect>,
     )
 
@@ -313,22 +333,23 @@ object CoverEdits {
             if (off[best] < 22f) return null   // nothing stands out from what is behind it
             sel = setOf(best)
         }
-        return textMask(px, poly, bounds, ground, colors, shares, words, sel)
+        return textMask(px, poly, bounds, ground, colors, shares, words, sel, 0f)
     }
 
     /** The same Text only loop with other letter colours picked. */
-    fun recolor(px: IntArray, c: TextCut, sel: Set<Int>): TextCut? =
-        if (sel.isEmpty()) null else textMask(px, c.poly, c.bounds, c.ground, c.colors, c.shares, c.words, sel)
+    fun recolor(px: IntArray, c: TextCut, sel: Set<Int>, reach: Float = c.reach): TextCut? =
+        if (sel.isEmpty()) null else textMask(px, c.poly, c.bounds, c.ground, c.colors, c.shares, c.words, sel, reach)
 
     private fun textMask(
         px: IntArray, poly: FloatArray, bounds: IntArray, ground: List<Int>, colors: List<Int>, shares: List<Float>,
-        words: List<android.graphics.Rect>, sel: Set<Int>,
+        words: List<android.graphics.Rect>, sel: Set<Int>, reach: Float,
     ): TextCut? {
         val letter = sel.map { colors[it] }
         val other = colors.filterIndexed { i, _ -> i !in sel } + ground
         fun alpha(c: Int): Float {
             val dS = letter.minOf { CoverLayers.dist(c, it) }; val dO = other.minOf { CoverLayers.dist(c, it) }
-            val a = (0.5f + (dO - dS) / 28f).coerceIn(0f, 1f)
+            // [reach] leans the choice toward the letter colours, so shades further from them still count.
+            val a = (0.5f + (dO - dS + reach) / 28f).coerceIn(0f, 1f)
             return a * a * (3 - 2 * a)
         }
         val (l, t, r, b) = bounds.toList()
@@ -370,7 +391,7 @@ object CoverEdits {
             for (dy in -1..1) for (dx in -1..1) { val xx = x + dx; val yy = y + dy; if (xx in 0 until N && yy in 0 until N) m[yy * N + xx] = 0f }
         }
         val like = FloatArray(N * N) { alpha(px[it]) }
-        return TextCut(m, read, like, colors, shares, sel, poly, bounds, ground, words)
+        return TextCut(m, read, like, colors, shares, sel, reach, poly, bounds, ground, words)
     }
 
     /** Up to [k] main colours of [c] with their shares, most used first; rare (<1.5%) and near-identical colours dropped. */
@@ -480,7 +501,7 @@ fun LayerEditorScreen(nav: Nav) {
     var hardness by remember { mutableStateOf(0.5f) }
     var opacity by remember { mutableStateOf(1f) }
     var offsetDp by remember { mutableStateOf(0f) }
-    var tolerance by remember { mutableStateOf(32f) }
+    var tolerance by remember { mutableStateOf(0f) }   // Magic reach
     // While a finger is down: where it is and where the brush is (the brush can sit above the finger).
     var finger by remember { mutableStateOf<Offset?>(null) }
     var touch by remember { mutableStateOf<Offset?>(null) }
@@ -493,8 +514,11 @@ fun LayerEditorScreen(nav: Nav) {
     // A fresh cut waiting for a choice: the edge-snapped one and the plain loop.
     var pending by remember { mutableStateOf<FloatArray?>(null) }
     var choices by remember { mutableStateOf<List<Triple<String, FloatArray, FloatArray?>>>(emptyList()) }   // ways to read the same loop (+ text guide)
-    val guides = remember { HashMap<EditLayer, FloatArray>() }
-    var textCut by remember { mutableStateOf<CoverEdits.TextCut?>(null) }   // the Text only reading of the loop, with its colours   // text layers: how letter-like each pixel is
+    val guides = remember { HashMap<EditLayer, FloatArray>() }   // text layers: how letter-like each pixel is
+    var textCut by remember { mutableStateOf<CoverEdits.TextCut?>(null) }   // the Text only reading of the loop, with its colours
+    var magicCut by remember { mutableStateOf<CoverEdits.MagicCut?>(null) }   // the Magic selection, so Reach can redo it
+    var textReach by remember { mutableStateOf(0f) }
+    var reachJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var textAware by remember { mutableStateOf(true) }
     val pendUndo = remember { ArrayDeque<FloatArray>() }   // brush strokes on the cut, before it is kept
     val thumbs = remember { mutableStateMapOf<EditLayer, ImageBitmap>() }
@@ -601,7 +625,7 @@ fun LayerEditorScreen(nav: Nav) {
 
     fun afterHistory() { if (picked !in layers) picked = layers.lastOrNull(); paintOverlay(); dirty = true; if (previewOn) refreshPreview() }
 
-    fun dropPending() { pendUndo.clear(); pending = null; choices = emptyList(); textCut = null; paintOverlay() }
+    fun dropPending() { pendUndo.clear(); pending = null; choices = emptyList(); textCut = null; magicCut = null; paintOverlay() }
 
     /** The layer just cut or painted owns its pixels: they come out of every other layer. Returns the undo steps. */
     fun claim(owner: EditLayer, x0: Int = 0, y0: Int = 0, x1: Int = n - 1, y1: Int = n - 1): List<Step> {
@@ -729,7 +753,11 @@ fun LayerEditorScreen(nav: Nav) {
                                     if (tool == "magic") {
                                         val p = px ?: return@detectTapGestures
                                         val tl = tolerance
-                                        offerCut("Selecting…") { listOf(Triple<String, FloatArray?, FloatArray?>("Selection", CoverEdits.magic(p, x, y, tl), null)) }
+                                        offerCut("Selecting…") {
+                                            val mc = CoverEdits.magic(p, x, y, tl)
+                                            magicCut = mc
+                                            listOf(Triple<String, FloatArray?, FloatArray?>("Selection", mc.mask, null))
+                                        }
                                     } else layers.lastOrNull { it.mask[y * n + x] > 0.5f }?.let { pick(it) }
                                 }
                             }
@@ -755,7 +783,7 @@ fun LayerEditorScreen(nav: Nav) {
                                             val pts = loop.map(::img); loop = emptyList()
                                             offerCut("Finding its edges…") {
                                                 val text = CoverEdits.textSnap(p, pts)
-                                                textCut = text
+                                                textCut = text; magicCut = null; textReach = 0f
                                                 val obj = Triple<String, FloatArray?, FloatArray?>("Object", CoverEdits.snap(p, pts), null)
                                                 val txt = Triple<String, FloatArray?, FloatArray?>("Text only", text?.mask, text?.like)
                                                 val raw = Triple<String, FloatArray?, FloatArray?>("Exactly my loop", CoverEdits.rasterize(pts), null)
@@ -1001,6 +1029,38 @@ fun LayerEditorScreen(nav: Nav) {
                                 }
                             }
                         }
+                        if (tc != null && pend === tc.mask) {
+                            Spacer(Modifier.height(4.dp))
+                            ParamSlider("Reach", textReach.toDouble(), -30.0..80.0, 5.0, { v -> if (v == 0.0) "Normal" else if (v > 0) "+${v.roundToInt()} wider" else "${v.roundToInt()} tighter" }) { v ->
+                                val p = px ?: return@ParamSlider
+                                textReach = v.toFloat()
+                                reachJob?.cancel()
+                                // Recut after a short pause, so dragging the slider stays smooth.
+                                reachJob = scope.launch {
+                                    delay(180)
+                                    val nc = withContext(Dispatchers.Default) { CoverEdits.recolor(p, tc, tc.sel, v.toFloat()) } ?: return@launch
+                                    choices = choices.map { if (it.second === tc.mask) Triple(it.first, nc.mask, nc.like) else it }
+                                    textCut = nc; pending = nc.mask; pendUndo.clear(); paintOverlay()
+                                }
+                            }
+                            Text("Wider takes in more shades of the letter colours (edges, shading); tighter keeps only the purest.", style = body(11.sp, color = C.TextLow))
+                        }
+                        val mc = magicCut
+                        if (mc != null && pend === mc.mask) {
+                            Spacer(Modifier.height(4.dp))
+                            ParamSlider("Reach", tolerance.toDouble(), -30.0..80.0, 5.0, { v -> if (v == 0.0) "Normal" else if (v > 0) "+${v.roundToInt()} wider" else "${v.roundToInt()} tighter" }) { v ->
+                                val p = px ?: return@ParamSlider
+                                tolerance = v.toFloat()
+                                reachJob?.cancel()
+                                reachJob = scope.launch {
+                                    delay(180)
+                                    val nc = withContext(Dispatchers.Default) { CoverEdits.remagic(p, mc, v.toFloat()) }
+                                    choices = choices.map { if (it.second === mc.mask) Triple(it.first, nc.mask, null) else it }
+                                    magicCut = nc; pending = nc.mask; pendUndo.clear(); paintOverlay()
+                                }
+                            }
+                            Text("Wider takes in more around what you tapped; tighter keeps less.", style = body(11.sp, color = C.TextLow))
+                        }
                         Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             ToolButton(I.Brush, "Brush", tool == "add", Modifier.weight(1f)) { tool = if (tool == "add") "lasso" else "add" }
@@ -1037,8 +1097,8 @@ fun LayerEditorScreen(nav: Nav) {
                         style = body(12.sp, color = C.TextMid), modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp),
                     )
                     if (tool == "magic") Column(Modifier.padding(horizontal = 20.dp)) {
-                        ParamSlider("Tolerance", tolerance.toDouble(), 8.0..90.0, 1.0, { "${it.roundToInt()}" }) { tolerance = it.toFloat() }
-                        Text("For colour patches: higher picks colours that differ more from where you tapped.", style = body(11.sp, color = C.TextLow))
+                        ParamSlider("Reach", tolerance.toDouble(), -30.0..80.0, 5.0, { v -> if (v == 0.0) "Normal" else if (v > 0) "+${v.roundToInt()} wider" else "${v.roundToInt()} tighter" }) { tolerance = it.toFloat() }
+                        Text("Wider takes in more around what you tap (softer edges of a person or thing, more shades of a colour); tighter keeps less.", style = body(11.sp, color = C.TextLow))
                     }
                     if (tool == "add" || tool == "erase") brushSettings()
                 }
