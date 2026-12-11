@@ -245,7 +245,7 @@ fun ChargingDialog(onClose: () -> Unit) {
             )
             val (text, lvl) = ChargeInfo.verdict(now)
             Row(verticalAlignment = Alignment.Top, modifier = Modifier.padding(top = 6.dp)) {
-                Box(Modifier.padding(top = 5.dp).size(9.dp).clip(CircleShape).background(when (lvl) { 0 -> C.Ok; 1 -> C.Amber; else -> Color(0xFFFF6B6B) }))
+                Box(Modifier.padding(top = 5.dp).size(9.dp).clip(CircleShape).background(when (lvl) { 0 -> C.Ok; 1 -> C.Warn; else -> Color(0xFFFF6B6B) }))
                 Spacer(Modifier.width(8.dp))
                 Text(text, style = body(13.sp, FontWeight.Bold))
             }

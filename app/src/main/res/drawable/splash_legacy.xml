@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Launch screen on Android 9-11: the full Hassasin Music logo on black. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@android:color/black"/>
+    <item android:width="260dp" android:height="275dp" android:gravity="center">
+        <bitmap android:src="@drawable/splash_full" android:gravity="fill"/>
+    </item>
+</layer-list>

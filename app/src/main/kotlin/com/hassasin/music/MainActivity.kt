@@ -170,6 +170,8 @@ class MainActivity : ComponentActivity() {
         // Connecting to the media service is what lets it show the notification and lock-screen controls.
         controller = MediaController.Builder(this, SessionToken(this, ComponentName(this, PlaybackService::class.java))).buildAsync()
         setContent { Root() }
+        // The launch-screen logo is only for the first frame; after that the window behind the app is plain black.
+        window.decorView.post { window.setBackgroundDrawableResource(android.R.color.black) }
         // New versions come from the app's GitHub releases (checked at most once an hour).
         Reports.installCrashHandler(this)
         Reports.onStart(applicationContext)
@@ -227,6 +229,7 @@ class MainActivity : ComponentActivity() {
         val settings by AppState.settings.collectAsState()
         Look.soft = settings.theme == "soft"
         Look.flow = settings.theme == "flow"
+        Look.purple = settings.accent == "purple"
         Viz.enabled = settings.vizStyle != "off"
         // Back: from the library it goes to Now playing (when a song is loaded); from Now playing over the
         // library it leaves the app, so the two never bounce back and forth.
@@ -236,7 +239,7 @@ class MainActivity : ComponentActivity() {
             if (nav.stack.size == 1) nav.go(Route.Player) else nav.back()
         }
         // Changing the look rebuilds every surface with the new colours.
-        key(settings.theme) {
+        key(settings.theme, settings.accent) {
             // Haptics everywhere: every tap that goes through is felt, and every list has detents.
             val rowPx = with(LocalDensity.current) { 56.dp.toPx() }
             val hapticScroll = androidx.compose.runtime.remember(rowPx) { HapticScroll(rowPx) }

@@ -236,7 +236,7 @@ fun VolumeKnobLayer() {
                 val v = VolumeTwist.cur.toFloat() / VolumeTwist.max
                 Text(
                     "$pct",
-                    style = display(112.sp, FontWeight.Bold, Color(0xFFFFF3E0)).copy(
+                    style = display(112.sp, FontWeight.Bold, C.AccentWhite).copy(
                         shadow = androidx.compose.ui.graphics.Shadow(accent.copy(alpha = 0.18f + 0.72f * v), blurRadius = 8f + 70f * v),
                         textAlign = TextAlign.Center,
                     ),

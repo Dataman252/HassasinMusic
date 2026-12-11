@@ -227,7 +227,7 @@ private fun VolumeDial(db: Double, maxDb: Double, enabled: Boolean, onChange: (D
         val da = Math.toRadians(135.0 + frac * 270.0)
         val dot = Offset(c.x + cos(da).toFloat() * r * 0.52f, c.y + sin(da).toFloat() * r * 0.52f)
         if (enabled) drawCircle(C.Amber.copy(alpha = 0.45f), 13f, dot)
-        drawCircle(if (enabled) Color(0xFFFFE0A8) else C.TextLow, 7f, dot)
+        drawCircle(if (enabled) C.Highlight else C.TextLow, 7f, dot)
         fun text(s: String, style: TextStyle, y: Float) {
             val l = measurer.measure(s, style)
             drawText(l, topLeft = Offset(c.x - l.size.width / 2, y - l.size.height / 2))
@@ -320,7 +320,7 @@ fun FixArtScreen(nav: Nav, albumKey: String?) {
                         Text(c.artist, style = body(12.sp, color = C.TextMid), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(listOf(c.date, if (c.trackCount > 0) "${c.trackCount} tracks" else "").filter { it.isNotBlank() }.joinToString(" · "), style = mono(10.sp))
                     }
-                    Text("${(c.score * 100).roundToInt()}%", style = mono(13.sp, FontWeight.Bold, if (c.score >= 0.85) C.OkText else C.AmberText))
+                    Text("${(c.score * 100).roundToInt()}%", style = mono(13.sp, FontWeight.Bold, if (c.score >= 0.85) C.OkText else C.WarnText))
                 }
             }
         }
@@ -482,6 +482,9 @@ fun SettingsPageScreen(nav: Nav, key: String) {
                             Text("Look", style = body(14.sp, FontWeight.Bold))
                             Segmented(listOf("Glow", "Soft", "Flow"), when (s.theme) { "soft" -> 1; "flow" -> 2; else -> 0 }) { i -> AppState.update { it.copy(theme = listOf("glow", "soft", "flow")[i]) } }
                             Text("Glow takes its light from each cover. Soft is matte and calm, with an indigo accent. Flow fills the screen with the cover and tints everything in its colour.", style = body(12.sp, color = C.TextMid))
+                            Text("Accent", style = body(14.sp, FontWeight.Bold), modifier = Modifier.padding(top = 6.dp))
+                            Segmented(listOf("Amber", "Purple"), if (s.accent == "purple") 1 else 0) { i -> AppState.update { it.copy(accent = listOf("amber", "purple")[i]) } }
+                            Text(if (s.theme == "soft") "For Glow and Flow. Soft keeps its indigo." else "The colour of buttons, sliders and what is playing. Purple matches the dragon logo.", style = body(12.sp, color = C.TextMid))
                         }
                     }
                     item { ChoiceRow("Visualizer", listOf("off" to "Off", "wave" to "Wave", "bars" to "Bars", "mirror" to "Mirror"), s.vizStyle) { k -> AppState.update { it.copy(vizStyle = k) } } }

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -73,7 +74,7 @@ fun CreditsScreen(nav: Nav) {
                 Column(Modifier.fillMaxWidth().raised().padding(vertical = 24.dp, horizontal = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(Modifier.size(96.dp).shadow(28.dp, RoundedCornerShape(26.dp), ambientColor = C.Amber, spotColor = C.Amber).clip(RoundedCornerShape(26.dp))) {
                         Image(painterResource(R.drawable.ic_launcher_background), null, Modifier.fillMaxSize())
-                        Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.fillMaxSize())
+                        Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.requiredSize(144.dp)) // launcher shows the middle 72 of 108
                     }
                     Spacer(Modifier.height(14.dp))
                     Text("Hassasin Music", style = display(24.sp))

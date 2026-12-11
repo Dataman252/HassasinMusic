@@ -101,7 +101,7 @@ fun PurityCard() {
     val path by AudioPathInfo.path.collectAsState()
     val p = remember(st, s, path) { purityOf(context, st, s) }
     // Status colours: green = untouched, amber = converted, grey = processed by choice.
-    val col = when (p.level) { 0 -> C.Ok; 1 -> C.Amber; else -> Color.White.copy(alpha = 0.55f) }
+    val col = when (p.level) { 0 -> C.Ok; 1 -> C.Warn; else -> Color.White.copy(alpha = 0.55f) }
     Column(Modifier.fillMaxWidth().raised().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("SIGNAL PURITY", style = eyebrow())
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -111,7 +111,7 @@ fun PurityCard() {
         }
         Text(p.why, style = body(12.sp, color = C.TextMid))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            listOf("Bit-perfect" to C.Ok, "Clean" to C.Amber, "Processed" to Color.White.copy(alpha = 0.55f)).forEach { (l, c) ->
+            listOf("Bit-perfect" to C.Ok, "Clean" to C.Warn, "Processed" to Color.White.copy(alpha = 0.55f)).forEach { (l, c) ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(8.dp).clip(CircleShape).background(c)); Spacer(Modifier.width(4.dp))
                     Text(l, style = body(11.sp, color = C.TextLow))

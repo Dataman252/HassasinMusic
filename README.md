@@ -1,49 +1,72 @@
-<p align="center"><img src="docs/logo.svg" width="140" alt="Hassasin Music logo"></p>
+<p align="center"><img src="docs/logo.png" width="260" alt="Hassasin Music logo: a silver dragon around a purple sound wave"></p>
 
 <h1 align="center">Hassasin Music</h1>
 
-<p align="center">An Android music player for people who care about sound: bit-perfect USB DAC output, a full effects suite, automatic covers and lyrics, and three looks.</p>
+<p align="center">An Android music player for people who care about sound: bit-perfect USB DAC output, Hi-Res direct playback, a full effects suite with HRTF, automatic covers and lyrics, 3D album art and haptics you can feel.</p>
 
-## Download
+<p align="center"><a href="../../releases/latest"><b>Download the latest APK</b></a> · Android 9 or newer · free, no ads, no account</p>
 
-Get the latest APK from [Releases](../../releases). Android 9 or newer.
+## Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/player.png" width="24%" alt="Now playing">
+  <img src="docs/screenshots/library.png" width="24%" alt="Library">
+  <img src="docs/screenshots/sound-quality.png" width="24%" alt="Sound quality">
+  <img src="docs/screenshots/equalizer.png" width="24%" alt="Equalizer">
+</p>
+<p align="center">
+  <img src="docs/screenshots/player-flow.png" width="24%" alt="Flow look">
+  <img src="docs/screenshots/player-purple.png" width="24%" alt="Purple accent">
+  <img src="docs/screenshots/settings.png" width="24%" alt="Settings">
+  <img src="docs/screenshots/haptics.png" width="24%" alt="Haptics">
+</p>
+<p align="center"><sub>Glow, Flow and the purple accent. Screenshots use made-up demo songs and covers.</sub></p>
 
 ## Features
 
-**Output** (pick one on the Output tab)
-- **Phone** (default): Android's normal output with the phone's own sound tuning.
-- **Hi-Res**: 24-bit songs reach Android at full depth (effects off).
-- **Battery saver**: the phone's audio chip decodes the file itself (MP3/AAC on most phones).
-- **USB DAC**: bit-perfect straight to a USB DAC.
-- Each option shows what it can do on your phone. The quality details show the decoder, what Android receives, any resampling and the output device.
+### Bit-perfect output
+- **USB DAC:** the app's own USB audio driver sends the song to your DAC untouched, at its own rate and bit depth, skipping Android's mixer. The phone's volume keys control the DAC's own volume.
+- **Hi-Res Direct:** 24-bit songs reach the phone's audio chip at full depth through Android's direct output, with fallbacks for Xiaomi/POCO (MIUI), Qualcomm and Android 12.
+- **Chip FLAC** and **Battery saver:** let the phone's audio chip decode FLAC, MP3 or AAC itself.
+- **USB DAC via Android** and **Phone** output for everything else. Calls work with a DAC plugged in: the app hands the DAC back during a call and takes it back after.
+- **Quality you can check:** the signal chain shows each step from file to output (green = untouched, yellow = changed). Test my setup checks your phone, jack, DAC and phone-wide effects such as Dolby Atmos.
 
-**Sound**
-- The phone's volume keys control the DAC's own volume in USB Direct.
-- Calls work with the DAC plugged in: the player hands the DAC back to Android during a call and takes it back afterwards.
-- 10-band EQ with presets and parametric filters, bass styles (sub rumble, 808, punchy and more), and tone controls.
+### Sound
+- 10-band EQ with presets and parametric filters, bass styles (sub rumble, 808, punchy, warm and more) and tone controls.
+- **HRTF:** speakers in your headphones. The music sits in front of you, like two speakers, instead of inside your head. Choose the speaker angle and the room.
 - Earphone corrections from the AutoEq database.
-- Effects: gain control, convolver (load your own impulse responses), bass, clarity, spectrum extension, tube, AnalogX, dynamic system, surround, reverb, crossfeed, compressor, master gain and limiter.
+- Effects: convolver (load your own impulse responses), bass, clarity, spectrum extension, tube, AnalogX, dynamic system, surround, reverb, crossfeed, compressor, master gain and limiter.
 - Tuning sliders: temperature, bass extension, bass texture, vocal, sibilance, presence, air and soundstage.
+- Gapless playback, crossfade and ReplayGain.
 
-**Library**
-- Tabs: All songs, Recently played, Most played, Hi-Res, Albums, Artists, Folders, Recently added and Top rated.
-- Choose which music folders to play from.
+### Feel
+- **Haptics everywhere:** taps, a detent per row as you scroll, ticks on the seek bar, clicks between screens.
+- **Beat vibration:** the phone thumps with the kick drum, in time with what you hear.
+- **Bass you can feel:** a steady rumble that follows the bass line.
+- **Two-finger volume twist:** put two fingers on the player and twist a steel knob.
+
+### Album art
+- **3D album art:** tilt the phone and the cover comes alive. The cover is split on the phone into background, subject and text, each floating at its own depth.
+- A layers editor like a photo editor: lasso, Text only, Magic select, brush and erase with a loupe, pinch to zoom.
+- Missing or wrong covers are found automatically (MusicBrainz / Cover Art Archive, Apple's catalogue), with sure matches only.
+
+### Library
+- Tabs you can arrange: All songs, Recently played, Most played, Hi-Res, Albums, Artists, Genres, Folders, Recently added and Top rated.
+- Artist pages with the artist's photo, albums and every song.
+- Folders by storage (internal, SD card, USB drive) with the real folder tree.
+- True A to Z sorting, a fast scroll bar with letters, multi-select, playlists, and Delete from phone.
+- Hold the cover on the player to drop the song onto a playlist.
 - Plays FLAC, ALAC, WAV, MP3, AAC and Opus, plus APE, DSD and more through a bundled FFmpeg decoder.
 
-**Covers and lyrics**
-- Missing or wrong covers are found automatically (MusicBrainz / Cover Art Archive, Apple's catalogue), with sure matches only.
-- Synced lyrics from LRCLIB are fetched ahead of time for the whole library. A Hinglish option shows Hindi lyrics in Roman letters.
-- Cover sharpness slider.
-
-**Look**
-- Three looks: **Glow** (light from each cover), **Soft** (matte, raised controls) and **Flow** (full-screen cover that melts into its colour).
-- A live visualizer that also works over USB Direct, and 7 seek-bar styles behind the play controls.
-- Swipe the cover to change song.
-- Lock-screen player in your chosen look. Notification controls show the cover and include shuffle and repeat.
+### Lyrics and look
+- Synced lyrics from LRCLIB, fetched ahead of time. A Hinglish option shows Hindi lyrics in Roman letters.
+- Three looks: **Glow** (light from each cover), **Soft** (matte, raised controls) and **Flow** (full-screen cover that melts into its colour), with an **amber** (default) or **purple** accent.
+- A live visualizer that also works over USB Direct, 7 seek-bar styles, and swipe the cover to change song.
+- Lock-screen player in your look, a home-screen widget, and notification controls with shuffle and repeat.
 
 ## Updates and support
 
-The app checks this repository's releases and offers each new version in-app; Android asks before installing it. If you enjoy the app, there's an optional UPI coffee link in Settings.
+The app checks this repository's releases and offers each new version in the app; Android asks before installing it. If you enjoy the app, there's an optional UPI coffee link in Settings. Found a problem? [Open an issue](../../issues) and include the diagnostics from Settings › Sound quality.
 
 ## Build
 
@@ -59,6 +82,7 @@ Needs Android Studio (for its JDK) and the Android SDK with NDK.
 - Lyrics: [LRCLIB](https://lrclib.net).
 - Covers: [MusicBrainz](https://musicbrainz.org), the [Cover Art Archive](https://coverartarchive.org) and Apple's iTunes Search API.
 - Earphone corrections: [AutoEq](https://github.com/jaakkopasanen/AutoEq).
+- HRTF: MIT Media Lab KEMAR measurements, Bill Gardner and Keith Martin (1994).
 - Reverb: Freeverb by Jezar at Dreampoint.
 - Filters: Robert Bristow-Johnson's Audio EQ Cookbook.
 - Built with AndroidX Media3, the Jellyfin FFmpeg decoder, Jetpack Compose, Kotlin and OkHttp.

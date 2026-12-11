@@ -84,7 +84,7 @@ fun SystemEffectsCard() {
         found.forEach { f ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val (dot, state) = when (f.on) {
-                    true -> C.Amber to ("On" + if (f.where.isNotBlank()) " · ${f.where.removePrefix("on for ")}" else "")
+                    true -> C.Warn to ("On" + if (f.where.isNotBlank()) " · ${f.where.removePrefix("on for ")}" else "")
                     false -> C.Ok to "Off"
                     null -> C.TextLow to "Installed (the phone doesn't say if it is on)"
                 }

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 9-11: the window background is the launch screen (full logo) until the app draws. -->
+    <style name="Theme.Hassasin" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@drawable/splash_legacy</item>
+        <item name="android:colorAccent">#FF9747FF</item>
+    </style>
+</resources>

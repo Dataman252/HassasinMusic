@@ -130,6 +130,11 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.22.0" to listOf(
+            "New look: the Hassasin dragon. A new app icon (silver dragon around a purple sound wave), with a one-colour version for Android 13+ themed icons",
+            "Launch screen: the dragon and the HASSASIN MUSIC name on black while the app opens",
+            "New in Settings › Look: Accent. Amber stays the default; switch to Purple to match the dragon logo (Glow and Flow; Soft keeps its indigo)",
+        ),
         "0.21.1" to listOf(
             "USB DAC fix: on DACs that also offer native DSD (iBasso DC04 Ultra and others), USB Direct could pick the DAC's DSD mode and send PCM into it, which played as loud noise or no music. The app now reads each mode's format and only ever uses PCM modes",
         ),

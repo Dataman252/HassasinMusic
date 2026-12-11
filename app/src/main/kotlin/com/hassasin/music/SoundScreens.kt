@@ -280,7 +280,7 @@ fun EarphonesScreen(nav: Nav, sheet: Boolean = false) {
                             val on = Eq.autoEqActive(s, usbNow)
                             Text(
                                 if (on) "Applied now (${OutputNow.name})" else "Not applied now: you are on ${OutputNow.name}. Pick that above to use it there.",
-                                style = body(12.sp, FontWeight.SemiBold, if (on) C.OkText else C.AmberText),
+                                style = body(12.sp, FontWeight.SemiBold, if (on) C.OkText else C.WarnText),
                             )
                         }
                     }

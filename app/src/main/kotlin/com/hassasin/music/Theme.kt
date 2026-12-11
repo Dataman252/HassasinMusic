@@ -54,25 +54,34 @@ object Look {
     @Volatile var soft = false
     /** Flow look: everything tinted with the playing song's cover colour. */
     @Volatile var flow = false
+    /** Purple accent instead of amber (Glow and Flow). */
+    @Volatile var purple = false
     /** The playing song's cover colour (set by the player). */
     var tint by androidx.compose.runtime.mutableStateOf(Color(0xFF5B3A8A))
 }
 
 /**
- * Colours. The accent ("Amber" in Glow, indigo in Soft) marks what is active or playing;
- * green = bit-perfect only; red = limits.
+ * Colours. The accent ("Amber" in code: amber or purple in Glow and Flow, indigo in Soft) marks what is active or playing;
+ * green = bit-perfect, Warn (yellow) = changed/processed, red = limits.
  */
 object C {
     val Ground: Color get() = if (Look.soft) Color(0xFF26282D) else Color(0xFF07080D)
     val TextHi: Color get() = if (Look.soft) Color(0xFFE6E7EB) else Color(0xFFF2F3F8)
     val TextMid: Color get() = if (Look.soft) Color(0xFFA3A7B0) else Color(0xFFB9BCD6)
     val TextLow: Color get() = if (Look.soft) Color(0xFF7E828C) else Color(0xFF8D92AC)
-    val Amber: Color get() = if (Look.soft) Color(0xFF7C80FF) else Color(0xFFFFB547)
-    val AmberLight: Color get() = if (Look.soft) Color(0xFFB4B7FF) else Color(0xFFFFD69A)
-    val AmberDeep: Color get() = if (Look.soft) Color(0xFF4B4FD6) else Color(0xFFE07B12)
-    val AmberText: Color get() = if (Look.soft) Color(0xFFB4B7FF) else Color(0xFFFFCF85)
+    val Amber: Color get() = if (Look.soft) Color(0xFF7C80FF) else if (Look.purple) Color(0xFF9747FF) else Color(0xFFFFB547)
+    val AmberLight: Color get() = if (Look.soft) Color(0xFFB4B7FF) else if (Look.purple) Color(0xFFC9A0FF) else Color(0xFFFFD69A)
+    val AmberDeep: Color get() = if (Look.soft) Color(0xFF4B4FD6) else if (Look.purple) Color(0xFF6420D0) else Color(0xFFE07B12)
+    val AmberText: Color get() = if (Look.soft) Color(0xFFB4B7FF) else if (Look.purple) Color(0xFFD4B4FF) else Color(0xFFFFCF85)
     /** Text/icons drawn on the accent fill. */
-    val OnAccent: Color get() = if (Look.soft) Color(0xFFF4F4FF) else Color(0xFF2A1600)
+    val OnAccent: Color get() = if (Look.soft) Color(0xFFF4F4FF) else if (Look.purple) Color(0xFFFFFFFF) else Color(0xFF2A1600)
+    /** Bright highlight of the accent (the lit dot on knobs, the orb's shine). */
+    val Highlight: Color get() = if (Look.purple) Color(0xFFE6D2FF) else Color(0xFFFFE0A8)
+    /** Whitish text tinted with the accent (the big volume number). */
+    val AccentWhite: Color get() = if (Look.purple) Color(0xFFF6EEFF) else Color(0xFFFFF3E0)
+    /** Status yellow: "changed / processed", between green bit-perfect and red limits. Never the accent. */
+    val Warn = Color(0xFFFFB547)
+    val WarnText = Color(0xFFFFCF85)
     val Indigo = Color(0xFF6D5BFF)
     val Violet = Color(0xFF8C7BFF)
     val Teal = Color(0xFF2FD4E0)
@@ -183,14 +192,14 @@ fun Modifier.amberOrb(shape: Shape = CircleShape): Modifier =
         .background(Brush.radialGradient(listOf(Color(0xFF8E92FF), Color(0xFF5458E0), Color(0xFF3A3DA8))), shape)
     else this
         .shadow(18.dp, shape, ambientColor = C.Amber, spotColor = C.AmberDeep)
-        .background(Brush.radialGradient(listOf(Color(0xFFFFE0A8), C.Amber, C.AmberDeep), center = Offset.Unspecified), shape)
+        .background(Brush.radialGradient(listOf(C.Highlight, C.Amber, C.AmberDeep), center = Offset.Unspecified), shape)
 
 /** A selected chip or segment: lit and outlined in the accent. */
 fun Modifier.amberSelected(shape: Shape = RoundedCornerShape(12.dp)): Modifier =
     if (Look.soft) this.recessed(shape).border(1.dp, C.Amber.copy(alpha = 0.55f), shape)
     else this
         .shadow(10.dp, shape, ambientColor = C.Amber, spotColor = C.Amber)
-        .background(Brush.verticalGradient(listOf(Color(0xFF4A2F0E), Color(0xFF24160A))), shape)
+        .background(Brush.verticalGradient(if (Look.purple) listOf(Color(0xFF3B1C6E), Color(0xFF1B0C38)) else listOf(Color(0xFF4A2F0E), Color(0xFF24160A))), shape)
         .border(1.dp, C.Amber.copy(alpha = 0.6f), shape)
 
 /** Full-screen background: coloured light behind the content (Glow) or a calm matte surface (Soft). */

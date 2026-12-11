@@ -174,13 +174,13 @@ object GeneratedCover {
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
         p.shader = LinearGradient(0f, 0f, size * 0.4f, size.toFloat(), top, bottom, Shader.TileMode.CLAMP)
         c.drawRect(0f, 0f, size.toFloat(), size.toFloat(), p)
-        // A warm glow behind the letters.
-        p.shader = RadialGradient(size * 0.5f, size * 0.45f, size * 0.55f, 0x55FFB547, 0x00FFB547, Shader.TileMode.CLAMP)
+        // A glow in the accent colour behind the letters.
+        p.shader = RadialGradient(size * 0.5f, size * 0.45f, size * 0.55f, if (Look.purple) 0x559747FF else 0x55FFB547, if (Look.purple) 0x009747FF else 0x00FFB547, Shader.TileMode.CLAMP)
         c.drawCircle(size * 0.5f, size * 0.45f, size * 0.55f, p)
         p.shader = null
         val words = ArtRepo.cleanSongTitle(t.title).split(Regex("\\s+")).filter { w -> w.any { it.isLetterOrDigit() } }
         val initials = words.take(2).joinToString("") { w -> w.first { it.isLetterOrDigit() }.uppercase() }.ifBlank { "♪" }
-        p.color = 0xFFFFCF85.toInt()
+        p.color = (if (Look.purple) 0xFFD4B4FF else 0xFFFFCF85).toInt()
         p.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         p.textAlign = Paint.Align.CENTER
         p.textSize = size * (if (initials.length > 1) 0.36f else 0.44f)
@@ -194,7 +194,7 @@ object GeneratedCover {
         p.textSize = size * 0.055f
         val name = ArtRepo.cleanSongTitle(t.title).let { if (it.length > 26) it.take(25) + "…" else it }
         c.drawText(name, size / 2f, size * 0.86f, p)
-        p.color = 0x88FFCF85.toInt()
+        p.color = (if (Look.purple) 0x88D4B4FF else 0x88FFCF85).toInt()
         p.textSize = size * 0.035f
         p.letterSpacing = 0.3f
         c.drawText("HASSASIN MUSIC", size / 2f, size * 0.93f, p)

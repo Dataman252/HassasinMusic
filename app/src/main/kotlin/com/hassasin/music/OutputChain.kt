@@ -247,7 +247,7 @@ fun OutputChainCard() {
         }
         Spacer(Modifier.height(10.dp))
         steps.forEachIndexed { i, step ->
-            val dot = when (step.state) { ChainStep.UNTOUCHED -> C.Ok; ChainStep.CHANGED -> C.Amber; else -> Color.White.copy(alpha = 0.45f) }
+            val dot = when (step.state) { ChainStep.UNTOUCHED -> C.Ok; ChainStep.CHANGED -> C.Warn; else -> Color.White.copy(alpha = 0.45f) }
             Row {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(18.dp)) {
                     Box(Modifier.padding(top = 4.dp).size(10.dp).clip(CircleShape).background(dot))

@@ -652,7 +652,7 @@ private fun ago(t: Long): String {
 @Composable
 private fun LevelDot(level: Int) {
     // Status colours: green = untouched, amber = converted, grey = limited by the device.
-    val c = when (level) { 0 -> C.Ok; 1 -> C.Amber; else -> Color.White.copy(alpha = 0.45f) }
+    val c = when (level) { 0 -> C.Ok; 1 -> C.Warn; else -> Color.White.copy(alpha = 0.45f) }
     Box(Modifier.size(9.dp).clip(CircleShape).background(c))
 }
 
