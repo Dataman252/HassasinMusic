@@ -274,6 +274,7 @@ object I {
     const val Redo = "M15 14l5-5-5-5M20 9H9a5 5 0 0 0 0 10h4"
     const val Lasso = "M12 4c5 0 9 2.5 9 5.5S17 15 12 15 3 12.5 3 9.5 7 4 12 4zM7 14c-1 2 0 4 2 4s2 2 1 3"
     const val Brush = "M14 4l6 6-8 8-6-6zM6 12l-3 6 6-3"
+    const val Wand = "M4 20L14 10M15 3v3M15 12v3M10.5 7.5h3M16.5 7.5h3M18.5 4l-1.5 1.5M18.5 11l-1.5-1.5"
     const val Eraser = "M16 4l5 5-10 10H6l-3-3zM9 9l6 6M6 19h14"
 }
 

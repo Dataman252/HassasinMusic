@@ -130,6 +130,11 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.19.3" to listOf(
+            "3D layers editor: a zoomed loupe in the corner while you draw (3× around the brush or the loop), moving to the other corner when your finger comes near",
+            "Brush and Erase have the full cutout set: Size, Hardness, Opacity, Offset (the brush sits above your finger so you can see under it) and Snap to edges",
+            "New Magic tool: tap a person or thing to select it whole, or tap elsewhere to pick the patch of similar colour (Tolerance sets how far it spreads); check the cut, then keep it as a layer, add it or remove it",
+        ),
         "0.19.2" to listOf(
             "Sort directions now read A → Z and Z → A (instead of Normal and Reversed), and the Sort button always shows which way the list runs",
         ),

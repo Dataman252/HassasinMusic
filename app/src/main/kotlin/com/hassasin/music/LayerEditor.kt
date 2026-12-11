@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Log
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.runtime.key
@@ -187,6 +189,51 @@ object CoverEdits {
         return FloatArray(N * N) { refined[it] * near[it] }
     }
 
+    /**
+     * Tap to select: the person or thing under the finger, whole (the subject finder, one mask per subject);
+     * otherwise the patch of similar colour around the finger (a magic wand), [tol] = how different a colour may be.
+     */
+    fun magic(px: IntArray, x: Int, y: Int, tol: Float): FloatArray {
+        runCatching {
+            val bmp = Bitmap.createBitmap(px, N, N, Bitmap.Config.ARGB_8888)
+            val seg = SubjectSegmentation.getClient(
+                SubjectSegmenterOptions.Builder()
+                    .enableMultipleSubjects(SubjectSegmenterOptions.SubjectResultOptions.Builder().enableConfidenceMask().build()).build(),
+            )
+            val res = Tasks.await(seg.process(InputImage.fromBitmap(bmp, 0)), 20, TimeUnit.SECONDS)
+            seg.close()
+            for (s in res.subjects) {
+                val cm = s.confidenceMask ?: continue
+                val sx = s.startX; val sy = s.startY; val w = s.width; val h = s.height
+                if (x !in sx until sx + w || y !in sy until sy + h) continue
+                cm.rewind()
+                val m = FloatArray(N * N)
+                for (k in 0 until w * h) { val yy = sy + k / w; val xx = sx + k % w; val v = cm.get(); if (yy in 0 until N && xx in 0 until N) m[yy * N + xx] = v }
+                if (m[y * N + x] > 0.5f) return CoverLayers.refine(px, m, N, N)
+            }
+        }.onFailure { Log.w(TAG, "magic: ${it.message}") }
+        // Magic wand: grow from the finger while the colour stays close to where it started.
+        val seed = px[y * N + x]
+        val sr = (seed shr 16) and 0xFF; val sg = (seed shr 8) and 0xFF; val sb = seed and 0xFF
+        val lim = tol * tol * 3
+        val m = FloatArray(N * N)
+        val q = IntArray(N * N); var head = 0; var tail = 0
+        q[tail++] = y * N + x; m[y * N + x] = 1f
+        while (head < tail) {
+            val i = q[head++]; val cx = i % N; val cy = i / N
+            for (d in 0 until 4) {
+                val nx = cx + (if (d == 0) 1 else if (d == 1) -1 else 0); val ny = cy + (if (d == 2) 1 else if (d == 3) -1 else 0)
+                if (nx !in 0 until N || ny !in 0 until N) continue
+                val j = ny * N + nx
+                if (m[j] > 0f) continue
+                val c = px[j]
+                val dr = ((c shr 16) and 0xFF) - sr; val dg = ((c shr 8) and 0xFF) - sg; val db = (c and 0xFF) - sb
+                if (dr * dr + dg * dg + db * db <= lim) { m[j] = 1f; q[tail++] = j }
+            }
+        }
+        return CoverLayers.refine(px, m, N, N)
+    }
+
     fun rasterize(loop: List<Offset>): FloatArray {
         val bm = Bitmap.createBitmap(N, N, Bitmap.Config.ALPHA_8)
         val c = android.graphics.Canvas(bm)
@@ -235,6 +282,15 @@ fun LayerEditorScreen(nav: Nav) {
     var tool by remember { mutableStateOf("lasso") }
     var brush by remember { mutableStateOf(18f) }
     var snapEdges by remember { mutableStateOf(true) }
+    // Brush settings, as in a photo editor's cutout brush.
+    var hardness by remember { mutableStateOf(0.5f) }
+    var opacity by remember { mutableStateOf(1f) }
+    var offsetDp by remember { mutableStateOf(0f) }
+    var tolerance by remember { mutableStateOf(32f) }
+    // While a finger is down: where it is and where the brush is (the brush can sit above the finger).
+    var finger by remember { mutableStateOf<Offset?>(null) }
+    var touch by remember { mutableStateOf<Offset?>(null) }
+    var sqImg by remember { mutableStateOf<ImageBitmap?>(null) }
     var busy by remember { mutableStateOf<String?>("Splitting the cover…") }
     var preview by remember { mutableStateOf<CoverLayerSet?>(null) }
     var previewOn by remember { mutableStateOf(false) }
@@ -307,6 +363,7 @@ fun LayerEditorScreen(nav: Nav) {
         cover = bmp
         val sq = CoverLayers.square(bmp)
         val p = IntArray(n * n); sq.getPixels(p, 0, n, 0, 0, n, n); px = p
+        sqImg = sq.asImageBitmap()
         val edit = withContext(Dispatchers.IO) { CoverEdits.load(album.key) }
         if (edit != null) {
             layers.addAll(edit.layers.sortedBy { it.depth }); backDepth = edit.backDepth; off = edit.off
@@ -366,6 +423,18 @@ fun LayerEditorScreen(nav: Nav) {
         if (previewOn) refreshPreview()
     }
 
+    /** Works out a cut off the main thread and shows it for checking (smart version first, plain loop as the other choice). */
+    fun offerCut(msg: String, make: () -> Pair<FloatArray?, FloatArray?>) {
+        busy = msg
+        scope.launch {
+            val (sm, raw) = withContext(Dispatchers.Default) { make() }
+            val smartOk = sm != null && sm.count { it > 0.5f } > 30
+            pendingSmart = if (smartOk) sm else null; pendingLoop = raw
+            pending = if (smartOk) sm else raw
+            paintOverlay(); busy = null; Haptics.tick()
+        }
+    }
+
     Backdrop(Color(0xFF14162E)) {
         Tilt.Sensor()
         Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState())) {
@@ -403,33 +472,34 @@ fun LayerEditorScreen(nav: Nav) {
                     Canvas(
                         Modifier.fillMaxSize()
                             // Tap: pick the front-most layer under the finger.
-                            .pointerInput(size, layers.size, pending == null) {
+                            .pointerInput(size, layers.size, pending == null, tool, tolerance) {
                                 detectTapGestures { o ->
                                     if (busy != null || pending != null || size.width == 0) return@detectTapGestures
                                     val x = (o.x / size.width * n).toInt().coerceIn(0, n - 1); val y = (o.y / size.height * n).toInt().coerceIn(0, n - 1)
-                                    layers.lastOrNull { it.mask[y * n + x] > 0.5f }?.let { pick(it) }
+                                    if (tool == "magic") {
+                                        val p = px ?: return@detectTapGestures
+                                        val tl = tolerance
+                                        offerCut("Selecting…") { CoverEdits.magic(p, x, y, tl) to null }
+                                    } else layers.lastOrNull { it.mask[y * n + x] > 0.5f }?.let { pick(it) }
                                 }
                             }
-                            .pointerInput(tool, picked, brush, snapEdges, size, layers.size, pending == null) {
+                            .pointerInput(tool, picked, brush, snapEdges, size, layers.size, pending == null, hardness, opacity, offsetDp) {
                                 fun img(o: Offset) = Offset(o.x / size.width * n, o.y / size.height * n)
+                                val off = if (tool == "add" || tool == "erase") Offset(0f, offsetDp.dp.toPx()) else Offset.Zero
                                 detectDragGestures(
                                     onDragStart = { o ->
-                                        if (busy != null || pending != null) return@detectDragGestures
+                                        if (busy != null || pending != null || tool == "magic") return@detectDragGestures
+                                        finger = o; touch = o - off
                                         if (tool == "lasso") loop = listOf(o)
                                         else picked?.let { strokeBefore = it.mask.copyOf(); strokeBox = intArrayOf(n, n, 0, 0) }
                                     },
+                                    onDragCancel = { touch = null; finger = null; loop = emptyList(); strokeBefore = null },
                                     onDragEnd = {
+                                        touch = null; finger = null
                                         val p = px
                                         if (tool == "lasso" && loop.size > 8 && p != null) {
                                             val pts = loop.map(::img); loop = emptyList()
-                                            busy = "Finding its edges…"
-                                            scope.launch {
-                                                val (sm, raw) = withContext(Dispatchers.Default) { CoverEdits.snap(p, pts) to CoverEdits.rasterize(pts) }
-                                                val smartOk = sm.count { it > 0.5f } > 30
-                                                pendingSmart = if (smartOk) sm else null; pendingLoop = raw
-                                                pending = if (smartOk) sm else raw
-                                                paintOverlay(); busy = null; Haptics.tick()
-                                            }
+                                            offerCut("Finding its edges…") { CoverEdits.snap(p, pts) to CoverEdits.rasterize(pts) }
                                         } else if (tool != "lasso") {
                                             val layer = picked; val before = strokeBefore
                                             if (layer != null && before != null && p != null) {
@@ -451,11 +521,12 @@ fun LayerEditorScreen(nav: Nav) {
                                     },
                                 ) { change, _ ->
                                     change.consume()
-                                    if (busy != null || pending != null) return@detectDragGestures
+                                    if (busy != null || pending != null || tool == "magic") return@detectDragGestures
+                                    finger = change.position; touch = change.position - off
                                     if (tool == "lasso") { loop = loop + change.position; return@detectDragGestures }
                                     val layer = picked ?: return@detectDragGestures
                                     // Paint a soft round dab along the finger (in the cover's own pixels).
-                                    val a = img(change.previousPosition); val b = img(change.position)
+                                    val a = img(change.previousPosition - off); val b = img(change.position - off)
                                     val r = brush
                                     val steps = max(1, (sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y)) / (r / 3)).toInt())
                                     var l = n; var t = n; var rr = 0; var bb = 0
@@ -465,7 +536,9 @@ fun LayerEditorScreen(nav: Nav) {
                                         for (y in y0..y1) for (x in x0..x1) {
                                             val d = sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy)) / r
                                             if (d >= 1f) continue
-                                            val f = (1f - d * d).coerceIn(0f, 1f)
+                                            // Solid out to the hardness, then a smooth fall-off; opacity caps how far one stroke goes.
+                                            val u = if (d <= hardness) 1f else ((1f - d) / max(0.001f, 1f - hardness)).coerceIn(0f, 1f)
+                                            val f = u * u * (3f - 2f * u) * opacity
                                             val i = y * n + x
                                             layer.mask[i] = if (tool == "add") max(layer.mask[i], f) else min(layer.mask[i], 1f - f)
                                         }
@@ -483,10 +556,54 @@ fun LayerEditorScreen(nav: Nav) {
                             drawPath(path, Color.White, style = Stroke(3.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f))))
                             drawPath(path, C.Amber, style = Stroke(1.5.dp.toPx()))
                         }
+                        // The brush, and a dot under the finger when the brush sits above it.
+                        val tp = touch
+                        if (tp != null && (tool == "add" || tool == "erase")) {
+                            val rr = brush / n * this.size.width
+                            drawCircle(Color.Black.copy(alpha = 0.5f), rr + 1.5.dp.toPx(), tp, style = Stroke(1.dp.toPx()))
+                            drawCircle(Color.White, rr, tp, style = Stroke(1.5.dp.toPx()))
+                            finger?.let { f -> if (f != tp) drawCircle(Color.White.copy(alpha = 0.7f), 4.dp.toPx(), f) }
+                        }
+                    }
+                    // Loupe: a 3× view of where you are drawing, in the corner away from your finger.
+                    val tp = touch
+                    val img = sqImg
+                    if (tp != null && img != null && size.width > 0) {
+                        val cs = size
+                        val lpPx = with(density) { 132.dp.toPx() }
+                        val fp = finger ?: tp
+                        val right = fp.x < lpPx * 1.5f && fp.y < lpPx * 1.5f
+                        Canvas(
+                            Modifier.align(if (right) Alignment.TopEnd else Alignment.TopStart).padding(10.dp).size(132.dp)
+                                .clip(CircleShape).background(Color.Black).border(2.dp, Color.White, CircleShape),
+                        ) {
+                            @Suppress("UNUSED_EXPRESSION") tick
+                            val side = this.size.width
+                            val scale = n / cs.width.toFloat()
+                            val w = (side * scale / 3f).coerceAtMost(n.toFloat())
+                            val cx = tp.x * scale; val cy = tp.y * scale
+                            val sx = (cx - w / 2).coerceIn(0f, n - w); val sy = (cy - w / 2).coerceIn(0f, n - w)
+                            val so = IntOffset(sx.toInt(), sy.toInt()); val ss = IntSize(w.toInt(), w.toInt()); val ds = IntSize(side.toInt(), side.toInt())
+                            drawImage(img, srcOffset = so, srcSize = ss, dstSize = ds)
+                            drawImage(overlay.asImageBitmap(), srcOffset = so, srcSize = ss, dstSize = ds)
+                            val k = side / w
+                            fun map(o: Offset) = Offset((o.x * scale - sx) * k, (o.y * scale - sy) * k)
+                            val c0 = map(tp)
+                            if (tool == "add" || tool == "erase") {
+                                drawCircle(Color.Black.copy(alpha = 0.5f), brush * k + 1.5.dp.toPx(), c0, style = Stroke(1.dp.toPx()))
+                                drawCircle(Color.White, brush * k, c0, style = Stroke(1.5.dp.toPx()))
+                            } else if (loop.size > 1) {
+                                val path = Path().apply { loop.forEachIndexed { i, o -> val m = map(o); if (i == 0) moveTo(m.x, m.y) else lineTo(m.x, m.y) } }
+                                drawPath(path, C.Amber, style = Stroke(2.dp.toPx()))
+                            }
+                            val arm = 6.dp.toPx()
+                            drawLine(Color.White, c0 - Offset(arm, 0f), c0 + Offset(arm, 0f), 1.dp.toPx())
+                            drawLine(Color.White, c0 - Offset(0f, arm), c0 + Offset(0f, arm), 1.dp.toPx())
+                        }
                     }
                     // Which layer is being edited.
                     val label = if (pending != null) "New cut" else picked?.name
-                    if (label != null) Row(
+                    if (label != null && touch == null) Row(
                         Modifier.align(Alignment.TopStart).padding(10.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xCC0B0D1C)).padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -530,7 +647,7 @@ fun LayerEditorScreen(nav: Nav) {
                     ) {
                         Text("Your cut", style = display(15.sp, FontWeight.Medium))
                         Text("Check the outline on the cover, then choose where it goes.", style = body(12.sp, color = C.TextMid), modifier = Modifier.padding(top = 2.dp, bottom = 10.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (pendingSmart != null && pendingLoop != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             pendingSmart?.let { sm -> Chip("Snapped to edges", pend === sm) { pending = sm; paintOverlay() } }
                             pendingLoop?.let { lp -> Chip("Exactly my loop", pend === lp) { pending = lp; paintOverlay() } }
                         }
@@ -549,20 +666,29 @@ fun LayerEditorScreen(nav: Nav) {
                     }
                 } else {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ToolButton(I.Lasso, "Cut", tool == "lasso", Modifier.weight(1f)) { tool = "lasso" }
-                        ToolButton(I.Brush, "Add", tool == "add", Modifier.weight(1f)) { tool = "add" }
+                        ToolButton(I.Lasso, "Lasso", tool == "lasso", Modifier.weight(1f)) { tool = "lasso" }
+                        ToolButton(I.Wand, "Magic", tool == "magic", Modifier.weight(1f)) { tool = "magic" }
+                        ToolButton(I.Brush, "Brush", tool == "add", Modifier.weight(1f)) { tool = "add" }
                         ToolButton(I.Eraser, "Erase", tool == "erase", Modifier.weight(1f)) { tool = "erase" }
                     }
                     Text(
                         when (tool) {
                             "lasso" -> "Draw a loop around something to cut it. Tap the picture to pick a layer."
+                            "magic" -> "Tap a person or thing to select it whole; elsewhere it picks the patch of similar colour."
                             "add" -> "Paint over what belongs in ${picked?.name ?: "the picked layer"}."
                             else -> "Paint over what should not be in ${picked?.name ?: "the picked layer"}."
                         },
                         style = body(12.sp, color = C.TextMid), modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp),
                     )
-                    if (tool != "lasso") Column(Modifier.padding(horizontal = 20.dp)) {
-                        ParamSlider("Brush size", brush.toDouble(), 4.0..60.0, 1.0, { "${it.roundToInt()}" }) { brush = it.toFloat() }
+                    if (tool == "magic") Column(Modifier.padding(horizontal = 20.dp)) {
+                        ParamSlider("Tolerance", tolerance.toDouble(), 8.0..90.0, 1.0, { "${it.roundToInt()}" }) { tolerance = it.toFloat() }
+                        Text("For colour patches: higher picks colours that differ more from where you tapped.", style = body(11.sp, color = C.TextLow))
+                    }
+                    if (tool == "add" || tool == "erase") Column(Modifier.padding(horizontal = 20.dp)) {
+                        ParamSlider("Size", brush.toDouble(), 4.0..60.0, 1.0, { "${it.roundToInt()}" }) { brush = it.toFloat() }
+                        ParamSlider("Hardness", hardness * 100.0, 0.0..100.0, 5.0, { "${it.roundToInt()}%" }) { hardness = (it / 100).toFloat() }
+                        ParamSlider("Opacity", opacity * 100.0, 10.0..100.0, 5.0, { "${it.roundToInt()}%" }) { opacity = (it / 100).toFloat() }
+                        ParamSlider("Offset", offsetDp.toDouble(), 0.0..80.0, 5.0, { if (it < 1) "Off" else "${it.roundToInt()} above finger" }) { offsetDp = it.toFloat() }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Snap to edges", style = body(13.sp, color = C.TextMid), modifier = Modifier.weight(1f))
                             Chip(if (snapEdges) "On" else "Off", snapEdges) { snapEdges = !snapEdges }
