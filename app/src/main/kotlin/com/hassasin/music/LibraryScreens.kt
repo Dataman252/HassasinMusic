@@ -231,7 +231,7 @@ fun CategoryScreen(nav: Nav, kind: String) {
 }
 
 /** The song-list orders offered by the Sort chip. */
-val SONG_SORTS = listOf("auto" to "Default", "title" to "Title", "artist" to "Artist", "album" to "Album", "added" to "Date added", "length" to "Length", "file" to "File name")
+val SONG_SORTS = listOf("auto" to "Default", "title" to "Title", "artist" to "Artist", "album" to "Album", "added" to "Date added", "length" to "Length")
 
 /** Ranked lists (top, most played, recent…) keep their own order whatever the Sort choice. */
 fun sortable(kind: String) = kind !in setOf("top", "most", "played", "recent")
@@ -262,7 +262,6 @@ fun sortSongs(base: List<Track>): List<Track> {
         "title" -> Abc.sort(base, { Abc.title(it.title) })
         "artist" -> Abc.sort(base, { Abc.text(it.artist) }, { Abc.title(it.title) })
         "album" -> Abc.sortWith(base, listOf { t: Track -> Abc.text(t.album) }, compareBy({ it.discNo }, { it.trackNo }, { it.title.lowercase(Locale.ROOT) }))
-        "file" -> Abc.sort(base, { it.path.substringAfterLast('/') })
         "added" -> base.sortedByDescending { it.dateAdded }
         "length" -> base.sortedByDescending { it.durationMs }
         else -> base

@@ -377,10 +377,7 @@ fun TrackRow(t: Track, playing: Boolean, onClick: () -> Unit, actions: List<Menu
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            // Sorted by file name: the file name leads, so the list reads in the order it is sorted.
-            val byFile = selectable && number == null && AppState.settings.collectAsState().value.songSort == "file"
-            Text(if (byFile) t.path.substringAfterLast('/').substringBeforeLast('.') else t.title, style = body(15.sp, FontWeight.SemiBold, if (playing) C.Amber else C.TextHi), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (byFile) Text(t.title, style = body(12.sp, color = C.TextMid), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(t.title, style = body(15.sp, FontWeight.SemiBold, if (playing) C.Amber else C.TextHi), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (t.hiRes) {
                     Text("HI-RES", style = mono(9.sp, FontWeight.Bold, C.AmberText), modifier = Modifier.background(C.Amber.copy(alpha = 0.12f), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp))

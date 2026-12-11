@@ -202,6 +202,7 @@ object AppState {
         // People updating from before the tour existed are not shown it unasked (What's new offers it).
         val existing = runCatching { Store.file("settings.json").takeIf { it.exists() }?.readText() }.getOrNull()
         _settings.value = Store.load("settings.json", AppSettings()).let { if (it.output == "android") it.copy(output = "tuned") else it }
+            .let { if (it.songSort == "file") it.copy(songSort = "title") else it }
             .let { if (existing != null && !existing.contains("tourDone")) it.copy(tourDone = true) else it }
             .let { if (existing != null && !existing.contains("flowDefault")) it.copy(theme = "flow", flowDefault = true) else it }
         SoundState.set(_settings.value.sound)

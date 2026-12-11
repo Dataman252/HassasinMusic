@@ -142,6 +142,5 @@ fun songLetter(t: Track): String? = when (AppState.settings.value.songSort) {
     "title", "auto" -> letterOf(t.title)
     "artist" -> letterOf(t.artist)
     "album" -> letterOf(t.album)
-    "file" -> letterOf(t.path.substringAfterLast('/'))
     else -> null
 }
