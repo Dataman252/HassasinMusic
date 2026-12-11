@@ -130,6 +130,9 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.19.4" to listOf(
+            "3D layers editor: after you cut something, Brush and Erase stay right there so you can fine-tune the cut (with the loupe, all brush settings and Undo) before keeping it as a layer",
+        ),
         "0.19.3" to listOf(
             "3D layers editor: a zoomed loupe in the corner while you draw (3× around the brush or the loop), moving to the other corner when your finger comes near",
             "Brush and Erase have the full cutout set: Size, Hardness, Opacity, Offset (the brush sits above your finger so you can see under it) and Snap to edges",

@@ -300,6 +300,7 @@ fun LayerEditorScreen(nav: Nav) {
     var pending by remember { mutableStateOf<FloatArray?>(null) }
     var pendingSmart by remember { mutableStateOf<FloatArray?>(null) }
     var pendingLoop by remember { mutableStateOf<FloatArray?>(null) }
+    val pendUndo = remember { ArrayDeque<FloatArray>() }   // brush strokes on the cut, before it is kept
     val thumbs = remember { mutableStateMapOf<EditLayer, ImageBitmap>() }
     val undo = remember { ArrayDeque<Step>() }
     val redo = remember { ArrayDeque<Step>() }
@@ -402,7 +403,7 @@ fun LayerEditorScreen(nav: Nav) {
 
     fun afterHistory() { if (picked !in layers) picked = layers.lastOrNull(); paintOverlay(); dirty = true; if (previewOn) refreshPreview() }
 
-    fun dropPending() { pending = null; pendingSmart = null; pendingLoop = null; paintOverlay() }
+    fun dropPending() { pendUndo.clear(); pending = null; pendingSmart = null; pendingLoop = null; paintOverlay() }
 
     fun keepPending(how: String) {
         val m = pending ?: return
@@ -429,6 +430,7 @@ fun LayerEditorScreen(nav: Nav) {
         scope.launch {
             val (sm, raw) = withContext(Dispatchers.Default) { make() }
             val smartOk = sm != null && sm.count { it > 0.5f } > 30
+            pendUndo.clear()
             pendingSmart = if (smartOk) sm else null; pendingLoop = raw
             pending = if (smartOk) sm else raw
             paintOverlay(); busy = null; Haptics.tick()
@@ -488,10 +490,10 @@ fun LayerEditorScreen(nav: Nav) {
                                 val off = if (tool == "add" || tool == "erase") Offset(0f, offsetDp.dp.toPx()) else Offset.Zero
                                 detectDragGestures(
                                     onDragStart = { o ->
-                                        if (busy != null || pending != null || tool == "magic") return@detectDragGestures
+                                        if (busy != null || tool == "magic" || (pending != null && tool != "add" && tool != "erase")) return@detectDragGestures
                                         finger = o; touch = o - off
                                         if (tool == "lasso") loop = listOf(o)
-                                        else picked?.let { strokeBefore = it.mask.copyOf(); strokeBox = intArrayOf(n, n, 0, 0) }
+                                        else (pending ?: picked?.mask)?.let { strokeBefore = it.copyOf(); strokeBox = intArrayOf(n, n, 0, 0) }
                                     },
                                     onDragCancel = { touch = null; finger = null; loop = emptyList(); strokeBefore = null },
                                     onDragEnd = {
@@ -500,6 +502,22 @@ fun LayerEditorScreen(nav: Nav) {
                                         if (tool == "lasso" && loop.size > 8 && p != null) {
                                             val pts = loop.map(::img); loop = emptyList()
                                             offerCut("Finding its edges…") { CoverEdits.snap(p, pts) to CoverEdits.rasterize(pts) }
+                                        } else if (tool != "lasso" && pending != null) {
+                                            // Fine-tuning the cut before it is kept.
+                                            val pm = pending; val before = strokeBefore
+                                            if (pm != null && before != null && p != null) {
+                                                pendUndo.addLast(before); if (pendUndo.size > 12) pendUndo.removeFirst()
+                                                val bx = strokeBox
+                                                scope.launch {
+                                                    if (snapEdges) withContext(Dispatchers.Default) {
+                                                        val refined = CoverLayers.refine(p, pm, n, n)
+                                                        val pad = brush.toInt() + 6
+                                                        for (y in max(0, bx[1] - pad)..min(n - 1, bx[3] + pad)) for (x in max(0, bx[0] - pad)..min(n - 1, bx[2] + pad)) pm[y * n + x] = refined[y * n + x]
+                                                    }
+                                                    paintOverlay()
+                                                }
+                                            }
+                                            strokeBefore = null
                                         } else if (tool != "lasso") {
                                             val layer = picked; val before = strokeBefore
                                             if (layer != null && before != null && p != null) {
@@ -521,10 +539,10 @@ fun LayerEditorScreen(nav: Nav) {
                                     },
                                 ) { change, _ ->
                                     change.consume()
-                                    if (busy != null || pending != null || tool == "magic") return@detectDragGestures
+                                    if (busy != null || tool == "magic" || (pending != null && tool != "add" && tool != "erase")) return@detectDragGestures
                                     finger = change.position; touch = change.position - off
                                     if (tool == "lasso") { loop = loop + change.position; return@detectDragGestures }
-                                    val layer = picked ?: return@detectDragGestures
+                                    val mask = pending ?: picked?.mask ?: return@detectDragGestures
                                     // Paint a soft round dab along the finger (in the cover's own pixels).
                                     val a = img(change.previousPosition - off); val b = img(change.position - off)
                                     val r = brush
@@ -540,7 +558,7 @@ fun LayerEditorScreen(nav: Nav) {
                                             val u = if (d <= hardness) 1f else ((1f - d) / max(0.001f, 1f - hardness)).coerceIn(0f, 1f)
                                             val f = u * u * (3f - 2f * u) * opacity
                                             val i = y * n + x
-                                            layer.mask[i] = if (tool == "add") max(layer.mask[i], f) else min(layer.mask[i], 1f - f)
+                                            mask[i] = if (tool == "add") max(mask[i], f) else min(mask[i], 1f - f)
                                         }
                                         l = min(l, x0); t = min(t, y0); rr = max(rr, x1); bb = max(bb, y1)
                                     }
@@ -628,14 +646,28 @@ fun LayerEditorScreen(nav: Nav) {
                 Chip("Preview 3D", previewOn) { previewOn = true; refreshPreview() }
                 Spacer(Modifier.weight(1f))
                 RoundButton(I.Undo, "Undo", {
-                    undo.removeLastOrNull()?.let { redo.addLast(applyStep(it, true)); afterHistory() }
-                }, 40.dp, tint = if (undo.isEmpty()) C.TextLow else C.TextHi)
+                    val pm = pending
+                    if (pm != null && pendUndo.isNotEmpty()) { pendUndo.removeLast().copyInto(pm); paintOverlay() }
+                    else undo.removeLastOrNull()?.let { redo.addLast(applyStep(it, true)); afterHistory() }
+                }, 40.dp, tint = if (undo.isEmpty() && (pending == null || pendUndo.isEmpty())) C.TextLow else C.TextHi)
                 RoundButton(I.Redo, "Redo", {
                     redo.removeLastOrNull()?.let { undo.addLast(applyStep(it, false)); afterHistory() }
                 }, 40.dp, tint = if (redo.isEmpty()) C.TextLow else C.TextHi)
             }
             if (previewOn) Text("Tilt the phone to see the layers move.", style = body(12.sp, color = C.TextMid), modifier = Modifier.padding(start = 20.dp, top = 6.dp))
 
+            val brushSettings: @Composable () -> Unit = {
+                Column(Modifier.padding(horizontal = 20.dp)) {
+                    ParamSlider("Size", brush.toDouble(), 4.0..60.0, 1.0, { "${it.roundToInt()}" }) { brush = it.toFloat() }
+                    ParamSlider("Hardness", hardness * 100.0, 0.0..100.0, 5.0, { "${it.roundToInt()}%" }) { hardness = (it / 100).toFloat() }
+                    ParamSlider("Opacity", opacity * 100.0, 10.0..100.0, 5.0, { "${it.roundToInt()}%" }) { opacity = (it / 100).toFloat() }
+                    ParamSlider("Offset", offsetDp.toDouble(), 0.0..80.0, 5.0, { if (it < 1) "Off" else "${it.roundToInt()} above finger" }) { offsetDp = it.toFloat() }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Snap to edges", style = body(13.sp, color = C.TextMid), modifier = Modifier.weight(1f))
+                        Chip(if (snapEdges) "On" else "Off", snapEdges) { snapEdges = !snapEdges }
+                    }
+                }
+            }
             if (!previewOn) {
                 Spacer(Modifier.height(14.dp))
                 val pend = pending
@@ -646,10 +678,15 @@ fun LayerEditorScreen(nav: Nav) {
                             .border(1.dp, C.Amber.copy(alpha = 0.4f), RoundedCornerShape(18.dp)).padding(14.dp),
                     ) {
                         Text("Your cut", style = display(15.sp, FontWeight.Medium))
-                        Text("Check the outline on the cover, then choose where it goes.", style = body(12.sp, color = C.TextMid), modifier = Modifier.padding(top = 2.dp, bottom = 10.dp))
+                        Text("Check the outline on the cover. Fine-tune it with Brush and Erase, then choose where it goes.", style = body(12.sp, color = C.TextMid), modifier = Modifier.padding(top = 2.dp, bottom = 10.dp))
                         if (pendingSmart != null && pendingLoop != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             pendingSmart?.let { sm -> Chip("Snapped to edges", pend === sm) { pending = sm; paintOverlay() } }
                             pendingLoop?.let { lp -> Chip("Exactly my loop", pend === lp) { pending = lp; paintOverlay() } }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ToolButton(I.Brush, "Brush", tool == "add", Modifier.weight(1f)) { tool = if (tool == "add") "lasso" else "add" }
+                            ToolButton(I.Eraser, "Erase", tool == "erase", Modifier.weight(1f)) { tool = if (tool == "erase") "lasso" else "erase" }
                         }
                         Spacer(Modifier.height(12.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -664,6 +701,7 @@ fun LayerEditorScreen(nav: Nav) {
                             }
                         }
                     }
+                    if (tool == "add" || tool == "erase") { Spacer(Modifier.height(8.dp)); brushSettings() }
                 } else {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ToolButton(I.Lasso, "Lasso", tool == "lasso", Modifier.weight(1f)) { tool = "lasso" }
@@ -684,16 +722,7 @@ fun LayerEditorScreen(nav: Nav) {
                         ParamSlider("Tolerance", tolerance.toDouble(), 8.0..90.0, 1.0, { "${it.roundToInt()}" }) { tolerance = it.toFloat() }
                         Text("For colour patches: higher picks colours that differ more from where you tapped.", style = body(11.sp, color = C.TextLow))
                     }
-                    if (tool == "add" || tool == "erase") Column(Modifier.padding(horizontal = 20.dp)) {
-                        ParamSlider("Size", brush.toDouble(), 4.0..60.0, 1.0, { "${it.roundToInt()}" }) { brush = it.toFloat() }
-                        ParamSlider("Hardness", hardness * 100.0, 0.0..100.0, 5.0, { "${it.roundToInt()}%" }) { hardness = (it / 100).toFloat() }
-                        ParamSlider("Opacity", opacity * 100.0, 10.0..100.0, 5.0, { "${it.roundToInt()}%" }) { opacity = (it / 100).toFloat() }
-                        ParamSlider("Offset", offsetDp.toDouble(), 0.0..80.0, 5.0, { if (it < 1) "Off" else "${it.roundToInt()} above finger" }) { offsetDp = it.toFloat() }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Snap to edges", style = body(13.sp, color = C.TextMid), modifier = Modifier.weight(1f))
-                            Chip(if (snapEdges) "On" else "Off", snapEdges) { snapEdges = !snapEdges }
-                        }
-                    }
+                    if (tool == "add" || tool == "erase") brushSettings()
                 }
             }
 
