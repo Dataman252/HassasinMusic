@@ -130,6 +130,9 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.19.9" to listOf(
+            "3D layers editor: Text only handles lettering in several colours. It finds the main colours inside your loop and picks every one that sits on the words (two-tone titles, outlines and shadows included). Letter colours shows them as swatches, most used first: tap one to count it as letters or leave it out, and the cut updates",
+        ),
         "0.19.8" to listOf(
             "3D layers editor: text-aware Brush and Erase. On a Text only cut (and on text layers kept from one), strokes only touch pixels coloured like the letters, so a stroke along a letter fills or clears just the letter with its own smooth edge, never a round blob. Switch it with Only letter colours",
         ),

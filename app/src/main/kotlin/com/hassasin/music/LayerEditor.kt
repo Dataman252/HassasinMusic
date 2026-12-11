@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Log
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.horizontalScroll
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.devanagari.DevanagariTextRecognizerOptions
@@ -256,58 +257,84 @@ object CoverEdits {
         return CoverLayers.refine(px, m, N, N)
     }
 
-    /** What [textSnap] found: the letters, and whether the text reader saw real words inside the loop. */
-    class TextCut(val mask: FloatArray, val readWords: Boolean, val like: FloatArray)
+    /**
+     * A Text only cut: the letters, the main colours inside the loop (most used first) and which of them count as
+     * letters. [like] says how much every pixel of the cover looks like the chosen letter colours (for the text brush).
+     */
+    class TextCut(
+        val mask: FloatArray, val readWords: Boolean, val like: FloatArray,
+        val colors: List<Int>, val shares: List<Float>, val sel: Set<Int>,
+        internal val poly: FloatArray, internal val bounds: IntArray, internal val ground: List<Int>, internal val words: List<android.graphics.Rect>,
+    )
 
     /**
-     * Text only, whatever the font: the loop's own edge is the background (you draw around the words), so its colours
-     * are learnt from a thin ring just inside the loop; everything inside that clearly differs from them is lettering
-     * (fill, outline, shadow, 3D sides all count), with a soft edge where letter meets background. When the text reader
-     * finds words in the loop, only what lies on or near them is kept, so stray marks drop out. Specks are removed.
+     * Text only, whatever the font or how many colours it uses: the loop's own edge is the background (you draw around
+     * the words), so its colours are learnt from a thin ring just inside the loop. The main colours inside the loop are
+     * found; the letter colours are the ones that differ from the background and sit on the words the text reader finds
+     * (or, with no words read, simply differ clearly). Each pixel is lettering when it is nearer a letter colour than
+     * any other colour, with a soft edge between. Specks are removed. Pick other colours with [recolor].
      */
     fun textSnap(px: IntArray, loop: List<Offset>): TextCut? {
         val poly = rasterize(loop)
         var l = N; var t = N; var r = -1; var b = -1; var area = 0
         for (i in poly.indices) if (poly[i] > 0.5f) { area++; val x = i % N; val y = i / N; l = min(l, x); t = min(t, y); r = max(r, x); b = max(b, y) }
         if (area < 80) return null
+        val bounds = intArrayOf(l, t, r, b)
         // 1. Background colours from the ring just inside the loop.
         val near = CoverLayers.box(poly, N, N, 5)
-        val ring = ArrayList<Int>()
-        for (y in t..b) for (x in l..r) { val i = y * N + x; if (poly[i] > 0.5f && near[i] < 0.985f) ring += px[i] }
+        val ring = ArrayList<Int>(); val inside = ArrayList<Int>()
+        for (y in t..b) for (x in l..r) { val i = y * N + x; if (poly[i] > 0.5f) { inside += i; if (near[i] < 0.985f) ring += px[i] } }
         if (ring.size < 20) return null
-        val stride = max(1, ring.size / 3000)
-        val ground = CoverLayers.palette(ring.filterIndexed { i, _ -> i % stride == 0 }, 4)
-        // 2. How far each pixel is from the nearest background colour.
-        val d = FloatArray(N * N)
-        val hist = IntArray(256)
-        for (y in t..b) for (x in l..r) {
-            val i = y * N + x
-            if (poly[i] <= 0.5f) continue
-            val v = ground.minOf { g -> CoverLayers.dist(px[i], g) }
-            d[i] = v; hist[min(255, (v / 1.74f).toInt())]++
-        }
-        // 3. Otsu: the split between "background" and "letters" that best separates the two.
-        val total = hist.sum(); var sumAll = 0.0; for (k in 0..255) sumAll += k * hist[k].toDouble()
-        var wB = 0; var sumB = 0.0; var best = -1.0; var cut = 0
-        for (k in 0..255) {
-            wB += hist[k]; if (wB == 0) continue
-            val wF = total - wB; if (wF == 0) break
-            sumB += k * hist[k].toDouble()
-            val mB = sumB / wB; val mF = (sumAll - sumB) / wF
-            val between = wB.toDouble() * wF * (mB - mF) * (mB - mF)
-            if (between > best) { best = between; cut = k }
-        }
-        val th = cut * 1.74f
-        if (th < 22f) return null   // letters barely differ from what is behind them
-        val m = FloatArray(N * N)
-        for (y in t..b) for (x in l..r) {
-            val i = y * N + x
-            if (poly[i] <= 0.5f) continue
-            val a = ((d[i] - (th - 10f)) / 20f).coerceIn(0f, 1f)
-            m[i] = a * a * (3 - 2 * a)
-        }
-        // 4. Keep what is on or near the words the text reader finds (if it finds any).
+        val ground = CoverLayers.palette(ring.filterIndexed { i, _ -> i % max(1, ring.size / 3000) == 0 }, 4)
+        // 2. The main colours inside the loop (even ones used by only a few letters).
+        val sample = inside.filterIndexed { i, _ -> i % max(1, inside.size / 6000) == 0 }.map { px[it] }
+        val (colors, shares) = clusters(sample, 7)
+        // 3. Which are letters: off the background, and (when words are read) gathered on the words.
         val words = readBoxes(px, l, t, r, b)
+        val inWord = BooleanArray(N * N)
+        for (w in words) {
+            val g = (w.height() * 0.15f).toInt() + 1
+            for (y in max(0, w.top - g)..min(N - 1, w.bottom + g)) for (x in max(0, w.left - g)..min(N - 1, w.right + g)) inWord[y * N + x] = true
+        }
+        val wordArea = inside.count { inWord[it] }.toFloat() / inside.size
+        val hit = IntArray(colors.size); val cnt = IntArray(colors.size)
+        if (words.isNotEmpty()) for ((k, i) in inside.withIndex()) {
+            if (k % max(1, inside.size / 20000) != 0) continue
+            val j = colors.indices.minBy { CoverLayers.dist(px[i], colors[it]) }
+            cnt[j]++; if (inWord[i]) hit[j]++
+        }
+        val off = colors.map { c -> ground.minOf { CoverLayers.dist(c, it) } }
+        var sel = colors.indices.filter { j ->
+            if (words.isNotEmpty() && wordArea in 0.02f..0.85f && cnt[j] > 0) off[j] > 30f && hit[j].toFloat() / cnt[j] > min(0.9f, wordArea * 1.6f)
+            else off[j] > 45f
+        }.toSet()
+        if (sel.isEmpty()) {
+            val best = off.indices.maxByOrNull { off[it] } ?: return null
+            if (off[best] < 22f) return null   // nothing stands out from what is behind it
+            sel = setOf(best)
+        }
+        return textMask(px, poly, bounds, ground, colors, shares, words, sel)
+    }
+
+    /** The same Text only loop with other letter colours picked. */
+    fun recolor(px: IntArray, c: TextCut, sel: Set<Int>): TextCut? =
+        if (sel.isEmpty()) null else textMask(px, c.poly, c.bounds, c.ground, c.colors, c.shares, c.words, sel)
+
+    private fun textMask(
+        px: IntArray, poly: FloatArray, bounds: IntArray, ground: List<Int>, colors: List<Int>, shares: List<Float>,
+        words: List<android.graphics.Rect>, sel: Set<Int>,
+    ): TextCut? {
+        val letter = sel.map { colors[it] }
+        val other = colors.filterIndexed { i, _ -> i !in sel } + ground
+        fun alpha(c: Int): Float {
+            val dS = letter.minOf { CoverLayers.dist(c, it) }; val dO = other.minOf { CoverLayers.dist(c, it) }
+            val a = (0.5f + (dO - dS) / 28f).coerceIn(0f, 1f)
+            return a * a * (3 - 2 * a)
+        }
+        val (l, t, r, b) = bounds.toList()
+        val m = FloatArray(N * N)
+        for (y in t..b) for (x in l..r) { val i = y * N + x; if (poly[i] > 0.5f) m[i] = alpha(px[i]) }
+        // Keep what is on or near the words the text reader finds (if it finds any).
         var read = false
         if (words.isNotEmpty()) {
             val keep = FloatArray(N * N)
@@ -318,7 +345,7 @@ object CoverEdits {
             val all = m.sum(); val inWords = m.indices.sumOf { (m[it] * keep[it]).toDouble() }
             if (all > 0 && inWords / all > 0.4) { read = true; for (i in m.indices) m[i] *= keep[i] }
         }
-        // 5. Drop specks: pieces far smaller than the letters.
+        // Drop specks: pieces far smaller than the letters.
         val seen = BooleanArray(N * N); val q = IntArray(N * N)
         val pieces = ArrayList<IntArray>()
         for (s0 in m.indices) {
@@ -339,16 +366,43 @@ object CoverEdits {
         val biggest = pieces.maxOf { it.size }
         val small = max(6, biggest / 60)
         for (pc in pieces) if (pc.size < small) for (i in pc) {
-            // Clear the piece and its soft rim.
             val x = i % N; val y = i / N
             for (dy in -1..1) for (dx in -1..1) { val xx = x + dx; val yy = y + dy; if (xx in 0 until N && yy in 0 until N) m[yy * N + xx] = 0f }
         }
-        // How much every pixel of the cover looks like these letters (same colours test), for the text-aware brush.
-        val like = FloatArray(N * N) { i ->
-            val v = ground.minOf { g -> CoverLayers.dist(px[i], g) }
-            val a = ((v - (th - 10f)) / 20f).coerceIn(0f, 1f); a * a * (3 - 2 * a)
+        val like = FloatArray(N * N) { alpha(px[it]) }
+        return TextCut(m, read, like, colors, shares, sel, poly, bounds, ground, words)
+    }
+
+    /** Up to [k] main colours of [c] with their shares, most used first; rare (<1.5%) and near-identical colours dropped. */
+    private fun clusters(c: List<Int>, k: Int): Pair<List<Int>, List<Float>> {
+        if (c.isEmpty()) return emptyList<Int>() to emptyList()
+        fun rgb(x: Int) = floatArrayOf(((x shr 16) and 0xFF).toFloat(), ((x shr 8) and 0xFF).toFloat(), (x and 0xFF).toFloat())
+        val pts = c.map(::rgb)
+        fun d2(a: FloatArray, b: FloatArray) = (a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2])
+        // Spread the starting colours out: each next one far from those already picked (ignoring the odd stray pixel).
+        val cen = ArrayList<FloatArray>()
+        cen += FloatArray(3) { ch -> pts.map { it[ch] }.sorted()[pts.size / 2] }
+        while (cen.size < k) {
+            val far = pts.map { p -> cen.minOf { d2(p, it) } }
+            val order = far.indices.sortedBy { far[it] }
+            cen += pts[order[(order.size * 0.995).toInt().coerceAtMost(order.lastIndex)]].copyOf()
         }
-        return TextCut(m, read, like)
+        val lab = IntArray(pts.size)
+        repeat(8) {
+            for (i in pts.indices) lab[i] = cen.indices.minBy { d2(pts[i], cen[it]) }
+            val sum = Array(cen.size) { FloatArray(3) }; val n = IntArray(cen.size)
+            for (i in pts.indices) { val j = lab[i]; n[j]++; for (ch in 0..2) sum[j][ch] += pts[i][ch] }
+            for (j in cen.indices) if (n[j] > 0) cen[j] = FloatArray(3) { sum[j][it] / n[j] }
+        }
+        val n = IntArray(cen.size); for (j in lab) n[j]++
+        val outC = ArrayList<FloatArray>(); val outS = ArrayList<Float>()
+        for (j in cen.indices.sortedByDescending { n[it] }) {
+            val share = n[j].toFloat() / pts.size
+            if (share < 0.015f) continue
+            val same = outC.indexOfFirst { d2(it, cen[j]) < 20f * 20f }
+            if (same >= 0) outS[same] += share else { outC += cen[j]; outS += share }
+        }
+        return outC.map { (0xFF shl 24) or (it[0].toInt().coerceIn(0, 255) shl 16) or (it[1].toInt().coerceIn(0, 255) shl 8) or it[2].toInt().coerceIn(0, 255) } to outS
     }
 
     /** Word boxes the text readers (Latin and Devanagari) find in an area of the cover, enlarged first so small type is read. */
@@ -439,7 +493,8 @@ fun LayerEditorScreen(nav: Nav) {
     // A fresh cut waiting for a choice: the edge-snapped one and the plain loop.
     var pending by remember { mutableStateOf<FloatArray?>(null) }
     var choices by remember { mutableStateOf<List<Triple<String, FloatArray, FloatArray?>>>(emptyList()) }   // ways to read the same loop (+ text guide)
-    val guides = remember { HashMap<EditLayer, FloatArray>() }   // text layers: how letter-like each pixel is
+    val guides = remember { HashMap<EditLayer, FloatArray>() }
+    var textCut by remember { mutableStateOf<CoverEdits.TextCut?>(null) }   // the Text only reading of the loop, with its colours   // text layers: how letter-like each pixel is
     var textAware by remember { mutableStateOf(true) }
     val pendUndo = remember { ArrayDeque<FloatArray>() }   // brush strokes on the cut, before it is kept
     val thumbs = remember { mutableStateMapOf<EditLayer, ImageBitmap>() }
@@ -546,7 +601,7 @@ fun LayerEditorScreen(nav: Nav) {
 
     fun afterHistory() { if (picked !in layers) picked = layers.lastOrNull(); paintOverlay(); dirty = true; if (previewOn) refreshPreview() }
 
-    fun dropPending() { pendUndo.clear(); pending = null; choices = emptyList(); paintOverlay() }
+    fun dropPending() { pendUndo.clear(); pending = null; choices = emptyList(); textCut = null; paintOverlay() }
 
     /** The layer just cut or painted owns its pixels: they come out of every other layer. Returns the undo steps. */
     fun claim(owner: EditLayer, x0: Int = 0, y0: Int = 0, x1: Int = n - 1, y1: Int = n - 1): List<Step> {
@@ -700,6 +755,7 @@ fun LayerEditorScreen(nav: Nav) {
                                             val pts = loop.map(::img); loop = emptyList()
                                             offerCut("Finding its edges…") {
                                                 val text = CoverEdits.textSnap(p, pts)
+                                                textCut = text
                                                 val obj = Triple<String, FloatArray?, FloatArray?>("Object", CoverEdits.snap(p, pts), null)
                                                 val txt = Triple<String, FloatArray?, FloatArray?>("Text only", text?.mask, text?.like)
                                                 val raw = Triple<String, FloatArray?, FloatArray?>("Exactly my loop", CoverEdits.rasterize(pts), null)
@@ -909,6 +965,41 @@ fun LayerEditorScreen(nav: Nav) {
                         Text("Check the outline on the cover. Fine-tune it with Brush and Erase, then choose where it goes.", style = body(12.sp, color = C.TextMid), modifier = Modifier.padding(top = 2.dp, bottom = 10.dp))
                         if (choices.size > 1) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             choices.forEach { (label, m, _) -> Chip(label, pend === m) { pending = m; pendUndo.clear(); paintOverlay() } }
+                        }
+                        // Text only: the main colours in the loop, most used first; tap to count one as letters or not.
+                        val tc = textCut
+                        if (tc != null && pend === tc.mask && tc.colors.size > 1) {
+                            Spacer(Modifier.height(12.dp))
+                            Text("Letter colours", style = body(13.sp, FontWeight.Bold, C.TextHi))
+                            Text("The main colours in your loop, most used first. Tap one to count it as letters, or leave it out.", style = body(11.sp, color = C.TextLow), modifier = Modifier.padding(bottom = 8.dp))
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                tc.colors.forEachIndexed { j, col ->
+                                    val on = j in tc.sel
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable {
+                                        val ns = if (on) tc.sel - j else tc.sel + j
+                                        val p = px
+                                        if (ns.isEmpty() || p == null || busy != null) return@clickable
+                                        Haptics.tick()
+                                        busy = "Picking the letters…"
+                                        scope.launch {
+                                            val nc = withContext(Dispatchers.Default) { CoverEdits.recolor(p, tc, ns) }
+                                            busy = null
+                                            if (nc != null) {
+                                                choices = choices.map { if (it.second === tc.mask) Triple(it.first, nc.mask, nc.like) else it }
+                                                textCut = nc; pending = nc.mask; pendUndo.clear(); paintOverlay()
+                                            }
+                                        }
+                                    }.padding(4.dp)) {
+                                        val c = Color(col)
+                                        Box(
+                                            Modifier.size(38.dp).clip(CircleShape).background(c)
+                                                .border(if (on) 3.dp else 1.dp, if (on) C.Amber else Color(0x55FFFFFF), CircleShape),
+                                            contentAlignment = Alignment.Center,
+                                        ) { if (on) Ico(I.Check, if (c.luminance() > 0.5f) Color.Black else Color.White, 18.dp) }
+                                        Text("${(tc.shares[j] * 100).roundToInt()}%", style = mono(10.sp, color = if (on) C.AmberText else C.TextLow), modifier = Modifier.padding(top = 3.dp))
+                                    }
+                                }
+                            }
                         }
                         Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
