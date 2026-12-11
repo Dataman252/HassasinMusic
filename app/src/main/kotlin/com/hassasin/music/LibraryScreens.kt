@@ -273,7 +273,6 @@ fun sortSongs(base: List<Track>): List<Track> {
 fun sortDirections(by: String): Pair<String, String> = when (by) {
     "added" -> "Newest first" to "Oldest first"
     "length" -> "Longest first" to "Shortest first"
-    "auto" -> "Normal" to "Reversed"
     else -> "A → Z" to "Z → A"
 }
 
@@ -305,7 +304,7 @@ internal fun SortChip() {
     val (up, down) = sortDirections(now)
     var open by remember { mutableStateOf(false) }
     Box {
-        Text("Sort: ${SONG_SORTS.firstOrNull { it.first == now }?.second ?: "Default"}${if (now == "auto" && !set.songSortDesc) "" else " · " + (if (set.songSortDesc) down else up)} ▾", style = body(13.sp, FontWeight.SemiBold, C.AmberText),
+        Text("Sort: ${SONG_SORTS.firstOrNull { it.first == now }?.second ?: "Default"}${" · " + (if (set.songSortDesc) down else up)} ▾", style = body(13.sp, FontWeight.SemiBold, C.AmberText),
             modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { open = true }.padding(horizontal = 10.dp, vertical = 6.dp))
         androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = Color(0xFF171925)) {
             SONG_SORTS.forEach { (key, label) ->

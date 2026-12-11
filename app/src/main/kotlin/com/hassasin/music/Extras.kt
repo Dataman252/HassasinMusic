@@ -130,6 +130,9 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.19.2" to listOf(
+            "Sort directions now read A → Z and Z → A (instead of Normal and Reversed), and the Sort button always shows which way the list runs",
+        ),
         "0.19.1" to listOf(
             "Song lists show the song's name again, and sorting by name follows exactly what you see. File name sorting is gone (it now sorts by Title)",
         ),
