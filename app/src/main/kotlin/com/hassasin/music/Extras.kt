@@ -130,6 +130,9 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.19.5" to listOf(
+            "3D layers editor: pinch with two fingers to zoom in up to 5× and move around the cover, while one finger keeps cutting and brushing. The loupe zooms further with it, and Reset in the corner goes back to the whole cover",
+        ),
         "0.19.4" to listOf(
             "3D layers editor: after you cut something, Brush and Erase stay right there so you can fine-tune the cut (with the loupe, all brush settings and Undo) before keeping it as a layer",
         ),
