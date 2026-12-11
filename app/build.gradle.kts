@@ -16,8 +16,8 @@ android {
         applicationId = "com.hassasin.music"
         minSdk = 28
         targetSdk = 35
-        versionCode = 44
-        versionName = "0.18.0"
+        versionCode = 46
+        versionName = "0.19.0"
         ndk { abiFilters += setOf("arm64-v8a", "armeabi-v7a") }
     }
 
@@ -72,6 +72,11 @@ dependencies {
     // Software decoders for formats the phone has none for (ALAC, APE, DSD, WMA...).
     implementation(libs.jellyfin.media3.ffmpeg)
     implementation(libs.okhttp)
+    // 3D tilt layers: the cover's main subject and its printed text, found on the phone (Google Play services
+    // downloads the models once; nothing is uploaded).
+    implementation("com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1")
+    implementation("com.google.android.gms:play-services-mlkit-text-recognition:19.0.1")
+    implementation("com.google.android.gms:play-services-mlkit-text-recognition-devanagari:16.0.1")
     testImplementation(kotlin("test"))
     testImplementation("junit:junit:4.13.2")
 }

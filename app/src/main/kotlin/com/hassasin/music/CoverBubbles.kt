@@ -97,7 +97,7 @@ object CoverBubbles {
         val recent = AppState.settings.value.recentPlaylists.mapNotNull { id -> all.firstOrNull { it.id == id } }
         val picks = (recent + all.sortedByDescending { it.id }).distinctBy { it.id }.take(4)
         return picks.map { Bubble("pl:${it.id}", it.name, "pl", it.id) } +
-            listOf(Bubble("new", "New playlist", "new"), Bubble("next", "Play next", "act"), Bubble("cover", "Change cover", "act"))
+            listOf(Bubble("new", "New playlist", "new"), Bubble("next", "Play next", "act"), Bubble("cover", "Change cover", "act"), Bubble("layers", "3D layers", "act"))
     }
 
     fun act(id: String) {
@@ -113,7 +113,11 @@ object CoverBubbles {
                 AppState.update { s -> s.copy(recentPlaylists = (listOf(b.playlistId) + s.recentPlaylists.filter { it != b.playlistId }).take(8)) }
             }
             "new" -> AddToPlaylist.songs = listOf(t)
-            else -> if (id == "next") { Playback.playNext(t); toast = "Plays next" } else cover()
+            else -> when (id) {
+                "next" -> { Playback.playNext(t); toast = "Plays next" }
+                "layers" -> LayerEditorNav.request = albumOf(t)
+                else -> cover()
+            }
         }
     }
 }
@@ -207,7 +211,7 @@ fun CoverBubbleLayer() {
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
             ) {
                 Ico(
-                    when (b.id) { "new" -> I.Plus; "next" -> I.Queue; "cover" -> I.Image; else -> I.Playlist },
+                    when (b.id) { "new" -> I.Plus; "next" -> I.Queue; "cover" -> I.Image; "layers" -> I.Layers; else -> I.Playlist },
                     if (b.kind == "act") C.TextHi else C.AmberText, 20.dp,
                 )
                 Text(b.label, style = body(11.sp, FontWeight.ExtraBold, if (b.kind == "act") C.TextHi else C.AmberText), textAlign = TextAlign.Center, maxLines = 2, modifier = Modifier.widthIn(max = 76.dp).padding(top = 3.dp))

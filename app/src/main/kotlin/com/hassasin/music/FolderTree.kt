@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -89,7 +90,7 @@ private fun childrenOf(tracks: List<Track>, parent: String): List<Node> {
         songs[seg] = (songs[seg] ?: 0) + 1
         if (rest.contains('/')) subs.getOrPut(seg) { HashSet() }.add(rest.substringAfter('/').substringBefore('/'))
     }
-    return songs.map { (seg, n) -> Node("$pre$seg", seg, n, subs[seg]?.size ?: 0) }.sortedBy { it.name.lowercase(Locale.ROOT) }
+    return songs.map { (seg, n) -> Node("$pre$seg", seg, n, subs[seg]?.size ?: 0) }.let { n -> Abc.sort(n, { it.name }) }
 }
 
 private fun under(tracks: List<Track>, p: String) = tracks.filter { it.folder == p || it.folder.startsWith("$p/") }
@@ -159,14 +160,16 @@ private fun FolderView(nav: Nav, lib: LibraryData, p: String) {
     val sort = AppState.settings.collectAsState().value.let { it.songSort + it.songSortDesc }
     val subs = remember(lib.tracks, p) { childrenOf(lib.tracks, p) }
     val songs = remember(lib, stats, p, sort) { tracksFor("folder", p, lib, stats) }
-    val all = remember(lib.tracks, p) { under(lib.tracks, p).sortedBy { it.path.lowercase(Locale.ROOT) } }
+    val all = remember(lib, stats, p, sort) { folderQueue(under(lib.tracks, p)) }
     LaunchedEffect(songs) { Select.pool = songs }
     val root = Storages.rootOf(p)
     val crumbs = remember(p) {
         val rel = p.removePrefix(root).trim('/')
         listOf(Storages.vol(root).name to root) + (if (rel.isEmpty()) emptyList() else rel.split('/').runningReduce { a, b -> "$a/$b" }.map { it.substringAfterLast('/') to "$root/$it" })
     }
-    LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+    val sb = androidx.compose.foundation.lazy.rememberLazyListState()
+    Box(Modifier.fillMaxSize()) {
+    LazyColumn(state = sb, contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 item {
@@ -204,6 +207,8 @@ private fun FolderView(nav: Nav, lib: LibraryData, p: String) {
         itemsIndexed(songs, key = { _, t -> t.id }) { i, t ->
             TrackRow(t, st.current?.id == t.id, { Playback.playList(songs, i, shuffle = false); nav.go(Route.Player) }, songActions(nav, t))
         }
+    }
+    ListScrollBar(sb) { i -> val k = i - 1 - subs.size; if (k < 0) subs.getOrNull(i - 1)?.name?.let(::letterOf) else songs.getOrNull(k)?.let(::songLetter) }
     }
 }
 

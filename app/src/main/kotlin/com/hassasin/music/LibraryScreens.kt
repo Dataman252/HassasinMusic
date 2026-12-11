@@ -173,6 +173,19 @@ fun AlbumCard(a: Album, size: androidx.compose.ui.unit.Dp, onClick: () -> Unit) 
     }
 }
 
+/** Every album as a cover, A→Z, with the fast-scroll bar. */
+@Composable
+fun AlbumGrid(nav: Nav, lib: LibraryData, pad: PaddingValues) {
+    val state = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+    Box(Modifier.fillMaxSize()) {
+        LazyVerticalGrid(
+            GridCells.Adaptive(150.dp), state = state, contentPadding = pad,
+            horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) { items(lib.albums, key = { it.key }) { a -> AlbumCard(a, 158.dp) { nav.go(Route.AlbumDetail(a.key)) } } }
+        GridScrollBar(state) { i -> lib.albums.getOrNull(i)?.title?.let(::letterOf) }
+    }
+}
+
 @Composable
 fun CategoryScreen(nav: Nav, kind: String) {
     val lib by AppState.library.collectAsState()
@@ -181,18 +194,16 @@ fun CategoryScreen(nav: Nav, kind: String) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Header(title, { nav.back() })
             when (kind) {
-                "albums" -> LazyVerticalGrid(
-                    GridCells.Adaptive(150.dp), contentPadding = PaddingValues(20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(18.dp),
-                ) { items(lib.albums, key = { it.key }) { a -> AlbumCard(a, 158.dp) { nav.go(Route.AlbumDetail(a.key)) } } }
+                "albums" -> AlbumGrid(nav, lib, PaddingValues(20.dp))
                 "folders" -> FolderTab(nav, lib)
+                "artists" -> ArtistGrid(nav, lib)
                 else -> {
                     val groups: List<Pair<String, Int>> = remember(lib.tracks, kind) {
                         when (kind) {
                             "artists" -> lib.tracks.flatMap { t -> Library.splitArtists(t.artist).map { it to t } }.groupBy({ it.first }, { it.second }).map { it.key to it.value.size }
                             "folders" -> lib.tracks.groupBy { it.folder }.map { it.key to it.value.size }
                             else -> lib.tracks.filter { it.genre.isNotBlank() }.groupBy { it.genre }.map { it.key to it.value.size }
-                        }.sortedBy { it.first.lowercase(Locale.ROOT) }
+                        }.let { g -> Abc.sort(g, { it.first }) }
                     }
                     LazyColumn(contentPadding = PaddingValues(vertical = 8.dp)) {
                         items(groups, key = { it.first }) { (name, n) ->
@@ -227,18 +238,33 @@ fun sortable(kind: String) = kind !in setOf("top", "most", "played", "recent")
 
 fun tracksFor(kind: String, arg: String, lib: LibraryData, stats: Map<Long, TrackStat>): List<Track> {
     val base = tracksDefault(kind, arg, lib, stats)
-    val by = AppState.settings.value.songSort
     if (!sortable(kind)) return base
+    return sortSongs(base)
+}
+
+/**
+ * Play / Shuffle in a folder: every song under it, in the order picked with "Sort".
+ * On Default, folder by folder (A→Z) with each folder in its own order, as when you open them.
+ */
+fun folderQueue(under: List<Track>): List<Track> {
+    if (AppState.settings.value.songSort != "auto") return sortSongs(under)
+    val byFolder = under.groupBy { it.folder }
+    val inOrder = Abc.sort(byFolder.keys.toList(), { it }).flatMap { folderOrder(byFolder.getValue(it)) }
+    return if (AppState.settings.value.songSortDesc) inOrder.asReversed() else inOrder
+}
+
+/** The order picked with "Sort", applied to any list of songs. */
+fun sortSongs(base: List<Track>): List<Track> {
+    val by = AppState.settings.value.songSort
     val flip = AppState.settings.value.songSortDesc
     if (by == "auto") return if (flip) base.asReversed() else base
-    fun low(s: String) = s.lowercase(Locale.ROOT)
     val sorted = when (by) {
-        "title" -> base.sortedBy { low(ArtRepo.cleanSongTitle(it.title).ifBlank { it.title }) }
-        "artist" -> base.sortedWith(compareBy({ low(it.artist.ifBlank { "\uFFFF" }) }, { low(it.title) }))
-        "album" -> base.sortedWith(compareBy({ low(it.album.ifBlank { "\uFFFF" }) }, { it.discNo }, { it.trackNo }, { low(it.title) }))
+        "title" -> Abc.sort(base, { Abc.title(it.title) })
+        "artist" -> Abc.sort(base, { Abc.text(it.artist) }, { Abc.title(it.title) })
+        "album" -> Abc.sortWith(base, listOf { t: Track -> Abc.text(t.album) }, compareBy({ it.discNo }, { it.trackNo }, { it.title.lowercase(Locale.ROOT) }))
+        "file" -> Abc.sort(base, { it.path.substringAfterLast('/') })
         "added" -> base.sortedByDescending { it.dateAdded }
         "length" -> base.sortedByDescending { it.durationMs }
-        "file" -> base.sortedBy { low(it.path.substringAfterLast('/')) }
         else -> base
     }
     return if (flip) sorted.asReversed() else sorted
@@ -252,21 +278,23 @@ fun sortDirections(by: String): Pair<String, String> = when (by) {
     else -> "A → Z" to "Z → A"
 }
 
+/** One folder's own order: one album → disc and track numbers, several → titles A→Z. */
+private fun folderOrder(f: List<Track>): List<Track> =
+    if (f.map { it.albumKey }.distinct().size <= 1) f.sortedWith(compareBy({ it.discNo }, { it.trackNo }, { it.path.lowercase(Locale.ROOT) }))
+    else Abc.sort(f, { Abc.title(it.title) })
+
 private fun tracksDefault(kind: String, arg: String, lib: LibraryData, stats: Map<Long, TrackStat>): List<Track> {
     val t = lib.tracks
     return when (kind) {
-        "artist" -> t.filter { arg in Library.splitArtists(it.artist) || it.albumArtist == arg }.sortedWith(compareBy({ it.album.lowercase(Locale.ROOT) }, { it.discNo }, { it.trackNo }))
-        "folder" -> t.filter { it.folder == arg }.let { f ->
-            if (f.map { it.albumKey }.distinct().size <= 1) f.sortedWith(compareBy({ it.discNo }, { it.trackNo }, { it.path.lowercase(Locale.ROOT) }))
-            else f.sortedBy { it.title.lowercase(Locale.ROOT) }
-        }
-        "genre" -> t.filter { it.genre == arg }.sortedBy { it.title.lowercase(Locale.ROOT) }
-        "hires" -> t.filter { it.hiRes }.sortedBy { it.title.lowercase(Locale.ROOT) }
+        "artist" -> Abc.sortWith(t.filter { arg in Library.splitArtists(it.artist) || it.albumArtist == arg }, listOf { x: Track -> Abc.text(x.album) }, compareBy({ it.discNo }, { it.trackNo }))
+        "folder" -> folderOrder(t.filter { it.folder == arg })
+        "genre" -> Abc.sort(t.filter { it.genre == arg }, { Abc.title(it.title) })
+        "hires" -> Abc.sort(t.filter { it.hiRes }, { Abc.title(it.title) })
         "top" -> t.filter { (stats[it.id]?.rating ?: 0) >= 4 }.sortedByDescending { stats[it.id]?.rating ?: 0 }
         "most" -> t.filter { (stats[it.id]?.plays ?: 0) > 0 }.sortedByDescending { stats[it.id]?.plays ?: 0 }.take(100)
         "played" -> t.filter { (stats[it.id]?.lastPlayed ?: 0) > 0 }.sortedByDescending { stats[it.id]?.lastPlayed ?: 0 }.take(100)
         "recent" -> t.filter { System.currentTimeMillis() / 1000 - it.dateAdded < 30L * 24 * 3600 }.sortedByDescending { it.dateAdded }
-        else -> t.sortedBy { it.title.lowercase(Locale.ROOT) }
+        else -> Abc.sort(t, { Abc.title(it.title) })
     }
 }
 
@@ -322,8 +350,9 @@ fun TracksScreen(nav: Nav, r: Route.Tracks) {
     val sort = AppState.settings.collectAsState().value.let { it.songSort + it.songSortDesc }
     val tracks = remember(lib, stats, r, sort) { tracksFor(r.kind, r.arg, lib, stats) }
     androidx.compose.runtime.LaunchedEffect(tracks) { Select.pool = tracks }
+    val sb = androidx.compose.foundation.lazy.rememberLazyListState()
     Backdrop(Color(0xFF1B1F4A)) {
-        LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = 16.dp)) {
+        LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), state = sb, contentPadding = PaddingValues(bottom = 16.dp)) {
             item { Header(r.title, { nav.back() }) }
             item {
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -341,6 +370,7 @@ fun TracksScreen(nav: Nav, r: Route.Tracks) {
                 TrackRow(t, st.current?.id == t.id, { Playback.playList(tracks, i, shuffle = false) }, songActions(nav, t))
             }
         }
+        Box(Modifier.fillMaxSize().statusBarsPadding()) { ListScrollBar(sb) { i -> if (sortable(r.kind)) tracks.getOrNull(i - 2)?.let(::songLetter) else null } }
     }
 }
 
@@ -349,13 +379,21 @@ fun AlbumScreen(nav: Nav, key: String) {
     val lib by AppState.library.collectAsState()
     val st by Playback.state.collectAsState()
     val a = lib.albums.firstOrNull { it.key == key } ?: run { Header("Album", { nav.back() }); return }
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
     Backdrop(Color(0xFF2A1F5C)) {
-        LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = 16.dp)) {
+        LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), state = list, contentPadding = PaddingValues(bottom = 16.dp)) {
             item { Header("", { nav.back() }) { RoundButton(I.Image, "Fix album art", { nav.go(Route.FixArt(a.key)) }) } }
             item {
                 androidx.compose.runtime.LaunchedEffect(a.tracks) { Select.pool = a.tracks }
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    ArtBox(a, 240.dp, 22.dp)
+                    // Scroll parallax: the cover moves at half speed, shrinks a little and fades as the songs come up.
+                    ArtBox(a, 240.dp, 22.dp, Modifier.graphicsLayer {
+                        val off = when (list.firstVisibleItemIndex) { 0 -> 0f; 1 -> list.firstVisibleItemScrollOffset.toFloat(); else -> size.height * 2 }
+                        val p = (off / size.height).coerceIn(0f, 1f)
+                        translationY = off * 0.5f
+                        scaleX = 1f - 0.12f * p; scaleY = scaleX
+                        alpha = 1f - 0.7f * p
+                    })
                     Spacer(Modifier.height(18.dp))
                     Text(a.title, style = display(20.sp), modifier = Modifier.padding(horizontal = 24.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(4.dp))
@@ -511,11 +549,8 @@ fun LibraryHub(nav: Nav) {
             ) { tab ->
                 when (tab) {
                     "playlists" -> PlaylistsList(nav)
-                    "albums" -> LazyVerticalGrid(
-                        GridCells.Adaptive(150.dp), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 24.dp),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(18.dp),
-                    ) { items(lib.albums, key = { it.key }) { a -> AlbumCard(a, 158.dp) { nav.go(Route.AlbumDetail(a.key)) } } }
-                    "artists" -> GroupList(nav, "artists", lib)
+                    "albums" -> AlbumGrid(nav, lib, PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 24.dp))
+                    "artists" -> ArtistGrid(nav, lib)
                     "folders" -> FolderTab(nav, lib)
                     "genres" -> GroupList(nav, "genres", lib)
                     else -> {
@@ -523,7 +558,9 @@ fun LibraryHub(nav: Nav) {
                         val sort = AppState.settings.collectAsState().value.let { it.songSort + it.songSortDesc }
                         val tracks = remember(lib, stats, kind, sort) { tracksFor(kind, "", lib, stats) }
                         androidx.compose.runtime.LaunchedEffect(tracks) { Select.pool = tracks }
-                        LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+                        val sb = androidx.compose.foundation.lazy.rememberLazyListState()
+                        Box(Modifier.fillMaxSize()) {
+                        LazyColumn(state = sb, contentPadding = PaddingValues(bottom = 24.dp)) {
                             item {
                                 if (tracks.isNotEmpty()) {
                                     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -543,6 +580,8 @@ fun LibraryHub(nav: Nav) {
                                 }
                             }
                         }
+                        ListScrollBar(sb) { i -> if (sortable(kind)) tracks.getOrNull(i - 1)?.let(::songLetter) else null }
+                        }
                     }
                 }
             }
@@ -559,9 +598,11 @@ internal fun GroupList(nav: Nav, kind: String, lib: LibraryData) {
             "artists" -> lib.tracks.flatMap { t -> Library.splitArtists(t.artist).map { it to t } }.groupBy({ it.first }, { it.second }).map { it.key to it.value.size }
             "genres" -> lib.tracks.filter { it.genre.isNotBlank() }.groupBy { it.genre }.map { it.key to it.value.size }
             else -> lib.tracks.groupBy { it.folder }.map { it.key to it.value.size }
-        }.sortedBy { it.first.lowercase(Locale.ROOT) }
+        }.let { g -> Abc.sort(g, { it.first }) }
     }
-    LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+    val sb = androidx.compose.foundation.lazy.rememberLazyListState()
+    Box(Modifier.fillMaxSize()) {
+    LazyColumn(state = sb, contentPadding = PaddingValues(bottom = 24.dp)) {
         items(groups, key = { it.first }) { (name, n) ->
             val label = if (kind == "folders") name.substringAfterLast('/') else name
             Row(
@@ -579,5 +620,7 @@ internal fun GroupList(nav: Nav, kind: String, lib: LibraryData) {
                 Text("$n", style = mono(12.sp))
             }
         }
+    }
+    ListScrollBar(sb) { i -> groups.getOrNull(i)?.first?.let { if (kind == "folders") letterOf(it.substringAfterLast('/')) else letterOf(it) } }
     }
 }

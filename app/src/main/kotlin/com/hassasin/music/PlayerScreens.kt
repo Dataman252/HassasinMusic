@@ -100,6 +100,7 @@ fun PlayerScreen(nav: Nav) {
     LaunchedEffect(t != null) { if (t != null && !AppState.settings.value.tourDone && !Tour.active) { kotlinx.coroutines.delay(900); if (!Changelog.showing) Tour.start() } }
     if (Look.flow && t != null) return FlowPlayer(nav, t, st, settings, stats[t.id]?.rating ?: 0, glow, glowTarget)
     Box(Modifier.fillMaxSize().playerSwipes(nav)) {
+        Tilt.Sensor()
         ImmersiveBackground(art, glow)
         Visualizer(settings.vizStyle, C.Amber.copy(alpha = 0.55f), Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(150.dp))
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 14.dp)) {
@@ -161,8 +162,10 @@ fun PlayerScreen(nav: Nav) {
 @Composable
 internal fun GlowCover(bmp: android.graphics.Bitmap?, glow: () -> Color, side: androidx.compose.ui.unit.Dp, track: Track? = null, onLongPress: () -> Unit) {
     val shape = RoundedCornerShape(26.dp)
+    val key = track?.let { albumOf(it)?.key ?: it.albumKey }
     Box(
         Modifier.size(side)
+            .tilt3d()
             .graphicsLayer {
                 // The coloured glow, read at draw time: its fade between songs costs no rebuild.
                 shadowElevation = 40.dp.toPx(); this.shape = shape; clip = false
@@ -174,7 +177,7 @@ internal fun GlowCover(bmp: android.graphics.Bitmap?, glow: () -> Color, side: a
             .semantics { contentDescription = "Cover. Hold for playlists, play next and change cover" },
         contentAlignment = Alignment.Center,
     ) {
-        if (bmp != null) Image(bmp.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        if (bmp != null) CoverPicture(bmp, key)
         else Ico(I.Note, C.TextLow, side * 0.25f)
         Box(Modifier.fillMaxSize().border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.04f))), shape))
     }
@@ -188,7 +191,8 @@ internal fun SoftDisc(bmp: android.graphics.Bitmap?, side: androidx.compose.ui.u
     val angle by spin.animateFloat(initialValue = 0f, targetValue = 360f, animationSpec = androidx.compose.animation.core.infiniteRepeatable(tween(24000, easing = androidx.compose.animation.core.LinearEasing)), label = "angle")
     var frozen by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     if (playing) frozen = angle
-    Box(Modifier.size(d).softRaised(CircleShape, 22.dp, 10.dp).background(C.Ground, CircleShape), contentAlignment = Alignment.Center) {
+    val key = track?.let { albumOf(it)?.key ?: it.albumKey }
+    Box(Modifier.size(d).tilt3d().softRaised(CircleShape, 22.dp, 10.dp).background(C.Ground, CircleShape), contentAlignment = Alignment.Center) {
         Box(
             Modifier.size(d * 0.88f).clip(CircleShape)
                 .background(Color(0xFF1C1D21))
@@ -198,7 +202,7 @@ internal fun SoftDisc(bmp: android.graphics.Bitmap?, side: androidx.compose.ui.u
                 .semantics { contentDescription = "Cover. Hold for playlists, play next and change cover" },
             contentAlignment = Alignment.Center,
         ) {
-            if (bmp != null) Image(bmp.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            if (bmp != null) CoverPicture(bmp, key) { frozen }
             else Ico(I.Note, C.TextLow, d * 0.25f)
         }
         // The centre hole of the record.
@@ -728,6 +732,7 @@ fun QueueScreen(nav: Nav, sheet: Boolean = false) {
             if (sheet) Text("Queue", style = display(22.sp), modifier = Modifier.padding(start = 20.dp, top = 6.dp, bottom = 6.dp))
             else Header("Queue", { nav.back() })
             Text("${st.queue.size} songs · ${fmtTime(st.queue.sumOf { it.durationMs })}", style = body(13.sp, color = C.TextMid), modifier = Modifier.padding(start = 20.dp, bottom = 8.dp))
+            Box(Modifier.weight(1f)) {
             LazyColumn(state = list) {
                 itemsIndexed(st.queue, key = { i, t -> "$i-${t.id}" }) { i, t ->
                     TrackRow(
@@ -741,6 +746,8 @@ fun QueueScreen(nav: Nav, sheet: Boolean = false) {
                         selectable = false,
                     )
                 }
+            }
+            ListScrollBar(list)
             }
         }
     }
@@ -886,6 +893,26 @@ fun CoverPager(st: PlayState, page: @Composable (Track, Boolean) -> Unit) {
     LaunchedEffect(pager) {
         androidx.compose.runtime.snapshotFlow { pager.currentPage + pager.currentPageOffsetFraction }.collect { CoverSwipe.pos = it }
     }
+    // Felt swiping: a detent the moment the swipe passes halfway (the song will change if you let go),
+    // and a click when the new song settles. Only for your own swipes, not when the song changes by itself.
+    LaunchedEffect(pager) {
+        var swiped = false
+        var startPage = pager.currentPage
+        var lastPage = pager.currentPage
+        launch {
+            pager.interactionSource.interactions.collect { if (it is androidx.compose.foundation.interaction.DragInteraction.Start) { if (!swiped) startPage = pager.settledPage; swiped = true } }
+        }
+        launch {
+            androidx.compose.runtime.snapshotFlow { pager.currentPage }.collect { p ->
+                if (p != lastPage && swiped && pager.isScrollInProgress) Haptics.tick(0.8f)
+                lastPage = p
+            }
+        }
+        // When the swipe has come to rest: a click if it landed on another song; nothing if it sprang back.
+        androidx.compose.runtime.snapshotFlow { pager.isScrollInProgress }.collect { moving ->
+            if (!moving && swiped) { if (pager.settledPage != startPage) Haptics.click(0.7f); swiped = false }
+        }
+    }
     LaunchedEffect(pager) {
         androidx.compose.runtime.snapshotFlow { pager.settledPage }.collect { p ->
             if (p != Playback.state.value.index && p in Playback.state.value.queue.indices) Playback.jumpTo(p)
@@ -988,6 +1015,7 @@ private fun Modifier.playerSwipes(nav: Nav): Modifier = pointerInput(nav) {
 @Composable
 private fun FlowPlayer(nav: Nav, t: Track, st: PlayState, settings: AppSettings, rating: Int, glow: () -> Color, glowTarget: Color) {
     val context = LocalContext.current
+    Tilt.Sensor()
     Box(
         Modifier.fillMaxSize().playerSwipes(nav).drawBehind {
             fun bg(g: Color) = Brush.verticalGradient(listOf(lerpColor(g, Color.Black, 0.35f), lerpColor(g, Color.Black, 0.55f), lerpColor(g, Color.Black, 0.78f)))
@@ -1025,7 +1053,7 @@ private fun FlowPlayer(nav: Nav, t: Track, st: PlayState, settings: AppSettings,
                         val b = rememberArtBitmap(albumOf(song), 1000)
                         CoverSwipe.Register(song, b)
                         Box(Modifier.fillMaxSize().coverBubbles(song, b) { nav.go(Route.FixArt(albumOf(song)?.key ?: song.albumKey)) }, contentAlignment = Alignment.Center) {
-                            if (b != null) Image(b.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                            if (b != null) Box(Modifier.fillMaxSize().depth(-3f, overscan = 1.05f)) { CoverPicture(b, albumOf(song)?.key ?: song.albumKey) }
                             else Ico(I.Note, C.TextLow, 96.dp)
                         }
                         @Suppress("UNUSED_EXPRESSION") isCurrent

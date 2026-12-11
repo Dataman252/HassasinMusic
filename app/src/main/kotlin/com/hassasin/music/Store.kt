@@ -64,6 +64,10 @@ data class AppSettings(
     val beatSyncMs: Int = 0,
     /** short (the original thump), medium or long: the same smooth fade, stretched. */
     val beatPulse: String = "short",
+    /** 3D tilt on the player: off, whole (the cover tilts as one) or layers (the cover split into depths). */
+    val tilt3d: String = "layers",
+    /** Which cover layers move apart in "layers" tilt: back, subject, text (comma list). */
+    val tiltLayers: String = "back,subject,text",
     /** Anonymous reports: 0 = not asked yet, 1 = allowed, 2 = declined. */
     val helpImprove: Int = 0,
     /** Convert songs to the phone's mixer rate in the app (high-quality sinc) instead of Android's resampler. */

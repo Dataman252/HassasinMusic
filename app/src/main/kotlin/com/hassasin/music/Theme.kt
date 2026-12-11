@@ -267,6 +267,14 @@ object I {
     const val Trash = "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"
     const val Up = "M6 15l6-6 6 6"
     const val Note = "M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z"
+    const val Layers = "M12 3l9 5-9 5-9-5zM3 13l9 5 9-5M3 17l9 5 9-5"
+    const val Eye = "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"
+    const val EyeOff = "M3 3l18 18M10.6 6.1A10 10 0 0 1 12 6c6 0 10 6 10 6a17 17 0 0 1-3.2 3.7M6.6 6.6C3.8 8.4 2 12 2 12s4 6 10 6a9.7 9.7 0 0 0 4-.9"
+    const val Undo = "M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-4"
+    const val Redo = "M15 14l5-5-5-5M20 9H9a5 5 0 0 0 0 10h4"
+    const val Lasso = "M12 4c5 0 9 2.5 9 5.5S17 15 12 15 3 12.5 3 9.5 7 4 12 4zM7 14c-1 2 0 4 2 4s2 2 1 3"
+    const val Brush = "M14 4l6 6-8 8-6-6zM6 12l-3 6 6-3"
+    const val Eraser = "M16 4l5 5-10 10H6l-3-3zM9 9l6 6M6 19h14"
 }
 
 private val pathCache = HashMap<String, Path>()

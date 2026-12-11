@@ -186,7 +186,7 @@ object Library {
             if (artists.size == 1) artists[0] else "Various artists"
         }
         Album(key, title, artist, list.maxOf { it.year }, sorted)
-    }.sortedBy { it.title.lowercase(Locale.ROOT) }
+    }.let { a -> Abc.sort(a, { it.title }) }
 
     /** Each artist named in a track's artist tag ("A, B & C" counts for all three). */
     fun splitArtists(s: String): List<String> =

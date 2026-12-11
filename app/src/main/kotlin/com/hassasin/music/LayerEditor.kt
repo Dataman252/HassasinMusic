@@ -1,0 +1,724 @@
+package com.hassasin.music
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.Log
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.zIndex
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.google.android.gms.tasks.Tasks
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.segmentation.subject.SubjectSegmentation
+import com.google.mlkit.vision.segmentation.subject.SubjectSegmenterOptions
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
+
+/** One layer in the 3D layers editor: [mask] is 0–1 per pixel of the 640 px square cover. */
+class EditLayer(var name: String, val kind: String, var depth: Float, var visible: Boolean, val mask: FloatArray)
+
+/** The user's own layers for an album's cover. [off]: no 3D for this cover. */
+class CoverEdit(val off: Boolean, val backDepth: Float, val layers: List<EditLayer>)
+
+/** Saves and builds the user's layer edits, one set per album, kept on the phone. */
+object CoverEdits {
+    private const val TAG = "CoverEdits"
+    private const val N = CoverLayers.SIZE
+    private val offCache = HashMap<String, Boolean>()
+
+    private fun dir(): File = File(AppState.appContext.filesDir, "cover-edits").apply { mkdirs() }
+    private fun base(albumKey: String): File =
+        File(dir(), MessageDigest.getInstance("MD5").digest(albumKey.toByteArray()).joinToString("") { "%02x".format(it) })
+
+    fun has(albumKey: String) = File(base(albumKey).path + ".json").isFile
+
+    fun load(albumKey: String): CoverEdit? = runCatching {
+        val f = File(base(albumKey).path + ".json")
+        if (!f.isFile) return null
+        val o = JSONObject(f.readText())
+        val arr = o.optJSONArray("layers") ?: JSONArray()
+        val layers = (0 until arr.length()).mapNotNull { i ->
+            val l = arr.getJSONObject(i)
+            val bm = BitmapFactory.decodeFile(base(albumKey).path + ".m$i.png") ?: return@mapNotNull null
+            val m = FloatArray(N * N)
+            val px = IntArray(N * N); Bitmap.createScaledBitmap(bm, N, N, true).getPixels(px, 0, N, 0, 0, N, N)
+            for (k in px.indices) m[k] = ((px[k] ushr 24) and 0xFF) / 255f
+            EditLayer(l.optString("name"), l.optString("kind", "custom"), l.optDouble("depth", 10.0).toFloat(), l.optBoolean("visible", true), m)
+        }
+        CoverEdit(o.optBoolean("off"), o.optDouble("backDepth", -4.0).toFloat(), layers)
+    }.onFailure { Log.w(TAG, "load: ${it.message}") }.getOrNull()
+
+    fun save(albumKey: String, e: CoverEdit) {
+        val b = base(albumKey)
+        File(dir().path).listFiles()?.filter { it.name.startsWith(b.name + ".m") }?.forEach { it.delete() }
+        val arr = JSONArray()
+        e.layers.forEachIndexed { i, l ->
+            arr.put(JSONObject().put("name", l.name).put("kind", l.kind).put("depth", l.depth.toDouble()).put("visible", l.visible))
+            val bm = Bitmap.createBitmap(IntArray(N * N) { k -> (((l.mask[k] * 255).toInt().coerceIn(0, 255)) shl 24) or 0xFFFFFF }, N, N, Bitmap.Config.ARGB_8888)
+            File(b.path + ".m$i.png").outputStream().use { bm.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        File(b.path + ".json").writeText(JSONObject().put("off", e.off).put("backDepth", e.backDepth.toDouble()).put("layers", arr).toString())
+        offCache[albumKey] = e.off
+        CoverLayers.refresh(albumKey)
+    }
+
+    fun reset(albumKey: String) {
+        val b = base(albumKey)
+        dir().listFiles()?.filter { it.name.startsWith(b.name + ".") }?.forEach { it.delete() }
+        offCache.remove(albumKey)
+        CoverLayers.refresh(albumKey)
+    }
+
+    /** The cover split the way the edit says: each visible layer lifted, the background filled behind them. */
+    fun build(cover: Bitmap, e: CoverEdit): CoverLayerSet? {
+        val src = CoverLayers.square(cover)
+        val px = IntArray(N * N); src.getPixels(px, 0, N, 0, 0, N, N)
+        return build(px, e)
+    }
+
+    fun build(px: IntArray, e: CoverEdit): CoverLayerSet? {
+        val shown = e.layers.filter { it.visible && it.mask.any { v -> v > 0.05f } }
+        if (shown.isEmpty()) return null
+        val union = FloatArray(N * N) { i -> shown.maxOf { it.mask[i] } }
+        val grown = CoverLayers.blurMask(union, N, N)
+        val hole = FloatArray(N * N) { (grown[it] * 2.2f).coerceIn(0f, 1f) }
+        val fill = CoverLayers.pushPull(px, hole, N, N)
+        val back = Bitmap.createBitmap(IntArray(N * N) { i -> val m = hole[i]; if (m <= 0f) px[i] else CoverLayers.mix(px[i], fill[i], m) }, N, N, Bitmap.Config.ARGB_8888)
+        val layers = shown.map { l -> CoverLayer(Bitmap.createBitmap(IntArray(N * N) { i -> CoverLayers.withAlpha(px[i], l.mask[i]) }, N, N, Bitmap.Config.ARGB_8888), l.kind, l.depth, l.name) }
+        return CoverLayerSet(back, layers, e.backDepth)
+    }
+
+    /**
+     * Circle to cut: finds the thing inside the loop the user drew (the subject finder, run on just that area,
+     * so it finds whatever is circled), keeps it within the loop and snaps the outline to the picture's edges.
+     * When nothing stands out inside the loop, the loop itself is used, snapped to the edges.
+     */
+    fun snap(px: IntArray, loop: List<Offset>): FloatArray {
+        val poly = rasterize(loop)
+        val polyArea = poly.count { it > 0.5f }
+        if (polyArea < 50) return FloatArray(N * N)
+        // A little room around the loop, so a loose circle still keeps the whole thing.
+        val near = CoverLayers.box(poly, N, N, 8).let { b -> FloatArray(N * N) { if (b[it] > 0.02f) 1f else 0f } }
+        var l = N; var t = N; var r = 0; var b = 0
+        for (i in poly.indices) if (poly[i] > 0.5f) { val x = i % N; val y = i / N; l = min(l, x); t = min(t, y); r = max(r, x); b = max(b, y) }
+        val mx = ((r - l) * 0.15f).toInt() + 8; val my = ((b - t) * 0.15f).toInt() + 8
+        l = max(0, l - mx); t = max(0, t - my); r = min(N - 1, r + mx); b = min(N - 1, b + my)
+        val cw = r - l + 1; val ch = b - t + 1
+        var found: FloatArray? = null
+        runCatching {
+            val crop = Bitmap.createBitmap(IntArray(cw * ch) { k -> px[(t + k / cw) * N + l + k % cw] }, cw, ch, Bitmap.Config.ARGB_8888)
+            val seg = SubjectSegmentation.getClient(SubjectSegmenterOptions.Builder().enableForegroundConfidenceMask().build())
+            val res = Tasks.await(seg.process(InputImage.fromBitmap(crop, 0)), 20, TimeUnit.SECONDS)
+            seg.close()
+            val buf = res.foregroundConfidenceMask ?: return@runCatching
+            buf.rewind()
+            val m = FloatArray(N * N)
+            for (k in 0 until cw * ch) m[(t + k / cw) * N + l + k % cw] = buf.get() * near[(t + k / cw) * N + l + k % cw]
+            if (m.count { it > 0.5f } >= polyArea * 0.12f) found = m
+        }.onFailure { Log.w(TAG, "snap: ${it.message}") }
+        val base = found ?: poly
+        val refined = CoverLayers.refine(px, base, N, N)
+        return FloatArray(N * N) { refined[it] * near[it] }
+    }
+
+    fun rasterize(loop: List<Offset>): FloatArray {
+        val bm = Bitmap.createBitmap(N, N, Bitmap.Config.ALPHA_8)
+        val c = android.graphics.Canvas(bm)
+        val p = android.graphics.Path()
+        loop.forEachIndexed { i, o -> if (i == 0) p.moveTo(o.x, o.y) else p.lineTo(o.x, o.y) }
+        p.close()
+        c.drawPath(p, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { style = android.graphics.Paint.Style.FILL })
+        val bytes = java.nio.ByteBuffer.allocate(N * N); bm.copyPixelsToBuffer(bytes)
+        val a = bytes.array()
+        return FloatArray(N * N) { (a[it].toInt() and 0xFF) / 255f }
+    }
+}
+
+/** Opens the editor from the cover's bubble menu. */
+object LayerEditorNav {
+    var request by mutableStateOf<Album?>(null)
+    var album: Album? = null
+}
+
+private sealed class Step {
+    class Mask(val layer: EditLayer, val before: FloatArray) : Step()
+    class Added(val layer: EditLayer) : Step()
+    class Removed(val layer: EditLayer, val at: Int) : Step()
+}
+
+/**
+ * The 3D layers editor, laid out like a photo editor's layers panel:
+ * the cover on top (the picked layer outlined, the rest dimmed; tap the picture to pick the layer under your finger),
+ * the tools under it, and a stack of layers with their own cut-out thumbnails, front on top, dragged by the handle to
+ * change what sits in front. A loop drawn on the cover becomes a cut you look at first, then keep as a new layer,
+ * add to the picked layer or remove from it.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun LayerEditorScreen(nav: Nav) {
+    val album = LayerEditorNav.album ?: run { nav.back(); return }
+    val settings = AppState.settings.collectAsState().value
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    var cover by remember { mutableStateOf<Bitmap?>(null) }
+    var px by remember { mutableStateOf<IntArray?>(null) }
+    val layers = remember { mutableStateListOf<EditLayer>() }      // back to front
+    var picked by remember { mutableStateOf<EditLayer?>(null) }
+    var backDepth by remember { mutableStateOf(-4f) }
+    var off by remember { mutableStateOf(false) }
+    var tool by remember { mutableStateOf("lasso") }
+    var brush by remember { mutableStateOf(18f) }
+    var snapEdges by remember { mutableStateOf(true) }
+    var busy by remember { mutableStateOf<String?>("Splitting the cover…") }
+    var preview by remember { mutableStateOf<CoverLayerSet?>(null) }
+    var previewOn by remember { mutableStateOf(false) }
+    var tick by remember { mutableIntStateOf(0) }
+    var dirty by remember { mutableStateOf(false) }
+    // A fresh cut waiting for a choice: the edge-snapped one and the plain loop.
+    var pending by remember { mutableStateOf<FloatArray?>(null) }
+    var pendingSmart by remember { mutableStateOf<FloatArray?>(null) }
+    var pendingLoop by remember { mutableStateOf<FloatArray?>(null) }
+    val thumbs = remember { mutableStateMapOf<EditLayer, ImageBitmap>() }
+    val undo = remember { ArrayDeque<Step>() }
+    val redo = remember { ArrayDeque<Step>() }
+    val n = CoverLayers.SIZE
+    val overlay = remember { Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888) }
+
+    /** Dims everything outside the shown cut and outlines it in white. */
+    fun paintOverlay(l0: Int = 0, t0: Int = 0, r0: Int = n - 1, b0: Int = n - 1) {
+        val l = max(0, l0 - 3); val t = max(0, t0 - 3); val r = min(n - 1, r0 + 3); val b = min(n - 1, b0 + 3)
+        val m = pending ?: picked?.mask
+        val w = r - l + 1; val h = b - t + 1
+        if (w <= 0 || h <= 0) return
+        val out = IntArray(w * h)
+        if (m != null) for (y in t..b) for (x in l..r) {
+            val i = y * n + x
+            val v = m[i]
+            val inside = v > 0.5f
+            var edge = false
+            if (inside) for (d in 1..2) {
+                if (x - d < 0 || x + d >= n || y - d < 0 || y + d >= n ||
+                    m[i - d] <= 0.5f || m[i + d] <= 0.5f || m[i - d * n] <= 0.5f || m[i + d * n] <= 0.5f) { edge = true; break }
+            }
+            out[(y - t) * w + (x - l)] = if (edge) 0xFFFFFFFF.toInt() else {
+                val a = ((1f - v) * 150f + v * 40f).toInt()
+                val rr = (0xFF * v).toInt(); val gg = (0xB4 * v).toInt(); val bb = (0x3C * v).toInt()
+                (a shl 24) or (rr shl 16) or (gg shl 8) or bb
+            }
+        }
+        overlay.setPixels(out, 0, w, l, t, w, h)
+        tick++
+    }
+
+    /** A small picture of just what the layer holds, cropped to it. */
+    fun makeThumb(l: EditLayer): ImageBitmap? {
+        val p = px ?: return null
+        var x0 = n; var y0 = n; var x1 = -1; var y1 = -1
+        for (i in l.mask.indices) if (l.mask[i] > 0.4f) { val x = i % n; val y = i / n; x0 = min(x0, x); y0 = min(y0, y); x1 = max(x1, x); y1 = max(y1, y) }
+        if (x1 < 0) return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).asImageBitmap()
+        val side = min(n, max(x1 - x0, y1 - y0) + 16)
+        val left = ((x0 + x1) / 2 - side / 2).coerceIn(0, n - side); val top = ((y0 + y1) / 2 - side / 2).coerceIn(0, n - side)
+        val s = 112
+        val out = IntArray(s * s) { k ->
+            val sx = left + (k % s) * side / s; val sy = top + (k / s) * side / s
+            CoverLayers.withAlpha(p[sy * n + sx], l.mask[sy * n + sx])
+        }
+        return Bitmap.createBitmap(out, s, s, Bitmap.Config.ARGB_8888).asImageBitmap()
+    }
+    fun updateThumb(l: EditLayer) { scope.launch { withContext(Dispatchers.Default) { makeThumb(l) }?.let { thumbs[l] = it } } }
+
+    fun pick(l: EditLayer?) { picked = l; paintOverlay(); Haptics.tick() }
+
+    /** Keeps depth in the same order as the stack: what is higher in the list sits further in front. */
+    fun fixDepths() {
+        val ds = layers.map { it.depth }.sorted()
+        layers.forEachIndexed { i, l -> l.depth = ds[i] }
+        dirty = true; tick++
+    }
+
+    LaunchedEffect(album.key) {
+        val bmp = ArtRepo.bitmap(album, 1000) ?: run { busy = "This album has no cover."; return@LaunchedEffect }
+        cover = bmp
+        val sq = CoverLayers.square(bmp)
+        val p = IntArray(n * n); sq.getPixels(p, 0, n, 0, 0, n, n); px = p
+        val edit = withContext(Dispatchers.IO) { CoverEdits.load(album.key) }
+        if (edit != null) {
+            layers.addAll(edit.layers.sortedBy { it.depth }); backDepth = edit.backDepth; off = edit.off
+        } else {
+            // Start from the automatic split.
+            val key = album.key + "#" + java.lang.Long.toHexString(ArtRepo.dHash(bmp))
+            val auto = withContext(Dispatchers.Default) { CoverLayers.get(key, bmp) }
+            fun maskOf(b: Bitmap): FloatArray {
+                val a = IntArray(n * n); Bitmap.createScaledBitmap(b, n, n, true).getPixels(a, 0, n, 0, 0, n, n)
+                return FloatArray(n * n) { ((a[it] ushr 24) and 0xFF) / 255f }
+            }
+            auto?.subject?.let { layers += EditLayer("Subject", "subject", 8f, true, maskOf(it)) }
+            auto?.text?.let { layers += EditLayer("Text", "text", 14f, true, maskOf(it)) }
+        }
+        picked = layers.lastOrNull()
+        layers.forEach { updateThumb(it) }
+        paintOverlay()
+        busy = null
+    }
+
+    fun currentEdit() = CoverEdit(off, backDepth, layers.toList())
+
+    fun refreshPreview() {
+        val p = px ?: return
+        val e = currentEdit()
+        scope.launch { preview = withContext(Dispatchers.Default) { CoverEdits.build(p, e) } }
+    }
+
+    fun record(step: Step) { undo.addLast(step); if (undo.size > 12) undo.removeFirst(); redo.clear(); dirty = true }
+
+    fun applyStep(s: Step, back: Boolean): Step = when (s) {
+        is Step.Mask -> { val now = s.layer.mask.copyOf(); s.before.copyInto(s.layer.mask); updateThumb(s.layer); Step.Mask(s.layer, now) }
+        is Step.Added -> if (back) { val i = layers.indexOf(s.layer); layers.remove(s.layer); Step.Removed(s.layer, max(0, i)) } else { layers += s.layer; Step.Added(s.layer) }
+        is Step.Removed -> if (back) { layers.add(s.at.coerceAtMost(layers.size), s.layer); Step.Added(s.layer) } else { layers.remove(s.layer); Step.Removed(s.layer, s.at) }
+    }
+
+    fun afterHistory() { if (picked !in layers) picked = layers.lastOrNull(); paintOverlay(); dirty = true; if (previewOn) refreshPreview() }
+
+    fun dropPending() { pending = null; pendingSmart = null; pendingLoop = null; paintOverlay() }
+
+    fun keepPending(how: String) {
+        val m = pending ?: return
+        when (how) {
+            "new" -> {
+                val front = layers.maxOfOrNull { it.depth } ?: 8f
+                val l = EditLayer("Cut ${layers.count { it.kind == "custom" } + 1}", "custom", min(24f, front + 2f), true, m.copyOf())
+                layers += l; record(Step.Added(l)); picked = l; updateThumb(l)
+            }
+            else -> picked?.let { l ->
+                record(Step.Mask(l, l.mask.copyOf()))
+                for (i in l.mask.indices) l.mask[i] = if (how == "add") max(l.mask[i], m[i]) else min(l.mask[i], 1f - m[i])
+                updateThumb(l)
+            }
+        }
+        Haptics.click()
+        dropPending()
+        if (previewOn) refreshPreview()
+    }
+
+    Backdrop(Color(0xFF14162E)) {
+        Tilt.Sensor()
+        Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState())) {
+            Header("3D layers", { nav.back() }) {
+                Box(
+                    Modifier.clip(RoundedCornerShape(22.dp)).background(if (dirty) C.Amber else C.Amber.copy(alpha = 0.35f))
+                        .clickable(enabled = busy == null) {
+                            Haptics.click()
+                            val e = currentEdit()
+                            scope.launch {
+                                withContext(Dispatchers.IO) { CoverEdits.save(album.key, e) }
+                                if (settings.tilt3d != "layers") AppState.update { it.copy(tilt3d = "layers") }
+                                dirty = false
+                                nav.back()
+                            }
+                        }.padding(horizontal = 18.dp, vertical = 10.dp),
+                ) { Text("Save", style = body(14.sp, FontWeight.Bold, C.OnAccent)) }
+            }
+
+            // The cover: the picked layer (or the fresh cut) outlined, or the live 3D preview.
+            var size by remember { mutableStateOf(IntSize.Zero) }
+            var loop by remember { mutableStateOf<List<Offset>>(emptyList()) }
+            var strokeBox by remember { mutableStateOf(intArrayOf(n, n, 0, 0)) }
+            var strokeBefore by remember { mutableStateOf<FloatArray?>(null) }
+            Box(
+                Modifier.padding(horizontal = 20.dp).fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(20.dp))
+                    .background(Color.Black).onSizeChanged { size = it },
+            ) {
+                val c = cover
+                if (previewOn && preview != null) {
+                    Image(c!!.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    LayeredCover(preview!!, "back,subject,text")
+                } else if (c != null) {
+                    Image(c.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    Canvas(
+                        Modifier.fillMaxSize()
+                            // Tap: pick the front-most layer under the finger.
+                            .pointerInput(size, layers.size, pending == null) {
+                                detectTapGestures { o ->
+                                    if (busy != null || pending != null || size.width == 0) return@detectTapGestures
+                                    val x = (o.x / size.width * n).toInt().coerceIn(0, n - 1); val y = (o.y / size.height * n).toInt().coerceIn(0, n - 1)
+                                    layers.lastOrNull { it.mask[y * n + x] > 0.5f }?.let { pick(it) }
+                                }
+                            }
+                            .pointerInput(tool, picked, brush, snapEdges, size, layers.size, pending == null) {
+                                fun img(o: Offset) = Offset(o.x / size.width * n, o.y / size.height * n)
+                                detectDragGestures(
+                                    onDragStart = { o ->
+                                        if (busy != null || pending != null) return@detectDragGestures
+                                        if (tool == "lasso") loop = listOf(o)
+                                        else picked?.let { strokeBefore = it.mask.copyOf(); strokeBox = intArrayOf(n, n, 0, 0) }
+                                    },
+                                    onDragEnd = {
+                                        val p = px
+                                        if (tool == "lasso" && loop.size > 8 && p != null) {
+                                            val pts = loop.map(::img); loop = emptyList()
+                                            busy = "Finding its edges…"
+                                            scope.launch {
+                                                val (sm, raw) = withContext(Dispatchers.Default) { CoverEdits.snap(p, pts) to CoverEdits.rasterize(pts) }
+                                                val smartOk = sm.count { it > 0.5f } > 30
+                                                pendingSmart = if (smartOk) sm else null; pendingLoop = raw
+                                                pending = if (smartOk) sm else raw
+                                                paintOverlay(); busy = null; Haptics.tick()
+                                            }
+                                        } else if (tool != "lasso") {
+                                            val layer = picked; val before = strokeBefore
+                                            if (layer != null && before != null && p != null) {
+                                                record(Step.Mask(layer, before))
+                                                val bx = strokeBox
+                                                scope.launch {
+                                                    if (snapEdges) withContext(Dispatchers.Default) {
+                                                        val refined = CoverLayers.refine(p, layer.mask, n, n)
+                                                        val pad = brush.toInt() + 6
+                                                        for (y in max(0, bx[1] - pad)..min(n - 1, bx[3] + pad)) for (x in max(0, bx[0] - pad)..min(n - 1, bx[2] + pad)) layer.mask[y * n + x] = refined[y * n + x]
+                                                    }
+                                                    paintOverlay(); updateThumb(layer)
+                                                    if (previewOn) refreshPreview()
+                                                }
+                                            }
+                                            strokeBefore = null
+                                        }
+                                        loop = emptyList()
+                                    },
+                                ) { change, _ ->
+                                    change.consume()
+                                    if (busy != null || pending != null) return@detectDragGestures
+                                    if (tool == "lasso") { loop = loop + change.position; return@detectDragGestures }
+                                    val layer = picked ?: return@detectDragGestures
+                                    // Paint a soft round dab along the finger (in the cover's own pixels).
+                                    val a = img(change.previousPosition); val b = img(change.position)
+                                    val r = brush
+                                    val steps = max(1, (sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y)) / (r / 3)).toInt())
+                                    var l = n; var t = n; var rr = 0; var bb = 0
+                                    for (s in 0..steps) {
+                                        val cx = a.x + (b.x - a.x) * s / steps; val cy = a.y + (b.y - a.y) * s / steps
+                                        val x0 = max(0, (cx - r).toInt()); val x1 = min(n - 1, (cx + r).toInt()); val y0 = max(0, (cy - r).toInt()); val y1 = min(n - 1, (cy + r).toInt())
+                                        for (y in y0..y1) for (x in x0..x1) {
+                                            val d = sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy)) / r
+                                            if (d >= 1f) continue
+                                            val f = (1f - d * d).coerceIn(0f, 1f)
+                                            val i = y * n + x
+                                            layer.mask[i] = if (tool == "add") max(layer.mask[i], f) else min(layer.mask[i], 1f - f)
+                                        }
+                                        l = min(l, x0); t = min(t, y0); rr = max(rr, x1); bb = max(bb, y1)
+                                    }
+                                    strokeBox = intArrayOf(min(strokeBox[0], l), min(strokeBox[1], t), max(strokeBox[2], rr), max(strokeBox[3], bb))
+                                    paintOverlay(l, t, rr, bb)
+                                }
+                            },
+                    ) {
+                        @Suppress("UNUSED_EXPRESSION") tick
+                        drawImage(overlay.asImageBitmap(), dstSize = IntSize(this.size.width.toInt(), this.size.height.toInt()))
+                        if (loop.size > 1) {
+                            val path = Path().apply { loop.forEachIndexed { i, o -> if (i == 0) moveTo(o.x, o.y) else lineTo(o.x, o.y) } }
+                            drawPath(path, Color.White, style = Stroke(3.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f))))
+                            drawPath(path, C.Amber, style = Stroke(1.5.dp.toPx()))
+                        }
+                    }
+                    // Which layer is being edited.
+                    val label = if (pending != null) "New cut" else picked?.name
+                    if (label != null) Row(
+                        Modifier.align(Alignment.TopStart).padding(10.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xCC0B0D1C)).padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.size(8.dp).clip(RoundedCornerShape(4.dp)).background(C.Amber))
+                        Spacer(Modifier.width(6.dp))
+                        Text(label, style = body(12.sp, FontWeight.Bold, C.TextHi))
+                    }
+                }
+                busy?.let { msg ->
+                    Column(Modifier.align(Alignment.Center).clip(RoundedCornerShape(16.dp)).background(Color(0xCC0B0D1C)).padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        if (!msg.startsWith("This")) CircularProgressIndicator(color = C.Amber, strokeWidth = 3.dp, modifier = Modifier.size(28.dp))
+                        Spacer(Modifier.height(8.dp))
+                        Text(msg, style = body(13.sp, FontWeight.SemiBold))
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+            // Edit / 3D preview, undo / redo.
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Chip("Edit", !previewOn) { previewOn = false }
+                Chip("Preview 3D", previewOn) { previewOn = true; refreshPreview() }
+                Spacer(Modifier.weight(1f))
+                RoundButton(I.Undo, "Undo", {
+                    undo.removeLastOrNull()?.let { redo.addLast(applyStep(it, true)); afterHistory() }
+                }, 40.dp, tint = if (undo.isEmpty()) C.TextLow else C.TextHi)
+                RoundButton(I.Redo, "Redo", {
+                    redo.removeLastOrNull()?.let { undo.addLast(applyStep(it, false)); afterHistory() }
+                }, 40.dp, tint = if (redo.isEmpty()) C.TextLow else C.TextHi)
+            }
+            if (previewOn) Text("Tilt the phone to see the layers move.", style = body(12.sp, color = C.TextMid), modifier = Modifier.padding(start = 20.dp, top = 6.dp))
+
+            if (!previewOn) {
+                Spacer(Modifier.height(14.dp))
+                val pend = pending
+                if (pend != null) {
+                    // Step 2 of a cut: check it, then say where it goes.
+                    Column(
+                        Modifier.padding(horizontal = 20.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color(0x1AFFFFFF))
+                            .border(1.dp, C.Amber.copy(alpha = 0.4f), RoundedCornerShape(18.dp)).padding(14.dp),
+                    ) {
+                        Text("Your cut", style = display(15.sp, FontWeight.Medium))
+                        Text("Check the outline on the cover, then choose where it goes.", style = body(12.sp, color = C.TextMid), modifier = Modifier.padding(top = 2.dp, bottom = 10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            pendingSmart?.let { sm -> Chip("Snapped to edges", pend === sm) { pending = sm; paintOverlay() } }
+                            pendingLoop?.let { lp -> Chip("Exactly my loop", pend === lp) { pending = lp; paintOverlay() } }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ActionPill("New layer", true, Modifier.weight(1f)) { keepPending("new") }
+                            ActionPill("Cancel", false, Modifier.weight(1f)) { dropPending() }
+                        }
+                        picked?.let { l ->
+                            Spacer(Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ActionPill("Add to ${l.name}", false, Modifier.weight(1f)) { keepPending("add") }
+                                ActionPill("Remove from ${l.name}", false, Modifier.weight(1f)) { keepPending("remove") }
+                            }
+                        }
+                    }
+                } else {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ToolButton(I.Lasso, "Cut", tool == "lasso", Modifier.weight(1f)) { tool = "lasso" }
+                        ToolButton(I.Brush, "Add", tool == "add", Modifier.weight(1f)) { tool = "add" }
+                        ToolButton(I.Eraser, "Erase", tool == "erase", Modifier.weight(1f)) { tool = "erase" }
+                    }
+                    Text(
+                        when (tool) {
+                            "lasso" -> "Draw a loop around something to cut it. Tap the picture to pick a layer."
+                            "add" -> "Paint over what belongs in ${picked?.name ?: "the picked layer"}."
+                            else -> "Paint over what should not be in ${picked?.name ?: "the picked layer"}."
+                        },
+                        style = body(12.sp, color = C.TextMid), modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp),
+                    )
+                    if (tool != "lasso") Column(Modifier.padding(horizontal = 20.dp)) {
+                        ParamSlider("Brush size", brush.toDouble(), 4.0..60.0, 1.0, { "${it.roundToInt()}" }) { brush = it.toFloat() }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Snap to edges", style = body(13.sp, color = C.TextMid), modifier = Modifier.weight(1f))
+                            Chip(if (snapEdges) "On" else "Off", snapEdges) { snapEdges = !snapEdges }
+                        }
+                    }
+                }
+            }
+
+            // The layers stack: front on top, the background last. Drag the handle to move a layer forward or back.
+            Spacer(Modifier.height(18.dp))
+            Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.Bottom) {
+                Text("Layers", style = display(15.sp, FontWeight.Medium), modifier = Modifier.weight(1f))
+                Text("Top is in front · drag ⋮⋮ to reorder", style = body(11.sp, color = C.TextLow))
+            }
+            Spacer(Modifier.height(8.dp))
+            val rowH = 68.dp
+            val rowPx = with(density) { (rowH + 8.dp).toPx() }
+            var dragging by remember { mutableStateOf<EditLayer?>(null) }
+            var dragDy by remember { mutableStateOf(0f) }
+            Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (l in layers.asReversed().toList()) key(l) {
+                    val on = l === picked
+                    val lifted = l === dragging
+                    @Suppress("UNUSED_EXPRESSION") tick
+                    Row(
+                        Modifier.fillMaxWidth().height(rowH).zIndex(if (lifted) 1f else 0f)
+                            .graphicsLayer { translationY = if (lifted) dragDy else 0f; val s = if (lifted) 1.03f else 1f; scaleX = s; scaleY = s }
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(if (on) C.Amber.copy(alpha = 0.16f) else Color(0x1AFFFFFF))
+                            .border(1.5.dp, if (on) C.Amber else Color.Transparent, RoundedCornerShape(16.dp))
+                            .clickable { pick(l) },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        // Handle.
+                        Box(
+                            Modifier.width(40.dp).fillMaxHeight().pointerInput(l) {
+                                detectDragGestures(
+                                    onDragStart = { dragging = l; dragDy = 0f; Haptics.tick() },
+                                    onDragEnd = { dragging = null; dragDy = 0f; fixDepths(); if (previewOn) refreshPreview() },
+                                    onDragCancel = { dragging = null; dragDy = 0f; fixDepths() },
+                                ) { ch, amt ->
+                                    ch.consume()
+                                    dragDy += amt.y
+                                    val i = layers.indexOf(l)
+                                    // Down the list = further back = lower index.
+                                    if (dragDy > rowPx / 2 && i > 0) { layers.removeAt(i); layers.add(i - 1, l); dragDy -= rowPx; Haptics.tick() }
+                                    else if (dragDy < -rowPx / 2 && i in 0 until layers.lastIndex) { layers.removeAt(i); layers.add(i + 1, l); dragDy += rowPx; Haptics.tick() }
+                                }
+                            },
+                            contentAlignment = Alignment.Center,
+                        ) { Ico(I.Grip, C.TextMid, 20.dp) }
+                        Thumb(thumbs[l], if (l.visible) 1f else 0.35f)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(l.name, style = body(14.sp, FontWeight.Bold, if (on) C.AmberText else C.TextHi), maxLines = 1)
+                            val pos = layers.size - layers.indexOf(l)
+                            Text(
+                                (if (pos == 1) "Front" else "Layer $pos") + " · depth " + (if (l.depth > 0) "+" else "") + l.depth.roundToInt() + (if (!l.visible) " · hidden" else ""),
+                                style = body(11.sp, color = C.TextLow), maxLines = 1,
+                            )
+                        }
+                        RoundButton(if (l.visible) I.Eye else I.EyeOff, if (l.visible) "Hide in 3D" else "Show in 3D", {
+                            l.visible = !l.visible; dirty = true; tick++; if (previewOn) refreshPreview()
+                        }, 40.dp, tint = if (l.visible) C.TextHi else C.TextLow)
+                        RoundButton(I.Trash, "Delete layer", {
+                            val at = layers.indexOf(l); layers.remove(l); record(Step.Removed(l, at))
+                            if (picked === l) picked = layers.lastOrNull()
+                            paintOverlay(); Haptics.click(); if (previewOn) refreshPreview()
+                        }, 40.dp, tint = C.TextMid)
+                        Spacer(Modifier.width(4.dp))
+                    }
+                }
+                // The background always stays at the back.
+                Row(
+                    Modifier.fillMaxWidth().height(rowH).clip(RoundedCornerShape(16.dp)).background(Color(0x0DFFFFFF)),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Spacer(Modifier.width(40.dp))
+                    Thumb(cover?.let { remember(it) { Bitmap.createScaledBitmap(CoverLayers.square(it), 112, 112, true).asImageBitmap() } }, 1f)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Background", style = body(14.sp, FontWeight.Bold, C.TextHi))
+                        Text("Always at the back · depth ${backDepth.roundToInt()}", style = body(11.sp, color = C.TextLow))
+                    }
+                }
+            }
+            if (layers.isEmpty() && busy == null) Text("No layers yet: draw a loop around something on the cover to cut it out.", style = body(12.sp, color = C.TextMid), modifier = Modifier.padding(20.dp))
+
+            // Depths.
+            Column(Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
+                picked?.let { l ->
+                    key(l, tick) {
+                        ParamSlider("${l.name} depth", l.depth.toDouble(), -10.0..24.0, 1.0, { v -> if (v > 0) "+${v.roundToInt()} front" else if (v < 0) "${v.roundToInt()} back" else "flat" }) {
+                            l.depth = it.toFloat()
+                            // Keep the stack in depth order.
+                            val sorted = layers.sortedBy { x -> x.depth }
+                            if (sorted != layers.toList()) { layers.clear(); layers.addAll(sorted) }
+                            dirty = true; tick++; if (previewOn) refreshPreview()
+                        }
+                    }
+                }
+                ParamSlider("Background depth", backDepth.toDouble(), -12.0..0.0, 1.0, { v -> if (v < 0) "${v.roundToInt()} back" else "flat" }) {
+                    backDepth = it.toFloat(); dirty = true; if (previewOn) refreshPreview()
+                }
+            }
+
+            // This cover only.
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.weight(1f).height(46.dp).clip(RoundedCornerShape(23.dp)).background(Color(0x22FFFFFF)).clickable {
+                    scope.launch {
+                        withContext(Dispatchers.IO) { CoverEdits.reset(album.key) }
+                        Haptics.click(); nav.back()
+                    }
+                }, contentAlignment = Alignment.Center) { Text("Reset to automatic", style = body(13.sp, FontWeight.Bold)) }
+                Box(Modifier.weight(1f).height(46.dp).clip(RoundedCornerShape(23.dp)).background(if (off) C.Amber.copy(alpha = 0.3f) else Color(0x22FFFFFF)).clickable {
+                    off = !off; dirty = true; Haptics.tick()
+                }, contentAlignment = Alignment.Center) { Text(if (off) "3D off for this cover" else "Turn 3D off here", style = body(13.sp, FontWeight.Bold, if (off) C.AmberText else C.TextHi)) }
+            }
+            if (settings.tilt3d != "layers") Text("3D tilt is set to ${if (settings.tilt3d == "off") "Off" else "Whole cover"}; saving switches it to Layers.", style = body(12.sp, color = C.TextMid), modifier = Modifier.padding(20.dp))
+            // Room for the mini player.
+            Spacer(Modifier.height(140.dp))
+        }
+    }
+}
+
+/** A layer's cut-out on a checkerboard, so you can see exactly what it holds. */
+@Composable
+private fun Thumb(img: ImageBitmap?, alpha: Float) {
+    Box(Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)).border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(10.dp))) {
+        Canvas(Modifier.fillMaxSize()) {
+            val cell = this.size.width / 6f
+            for (y in 0 until 6) for (x in 0 until 6) drawRect(if ((x + y) % 2 == 0) Color(0xFF3A3D52) else Color(0xFF2A2C3E), Offset(x * cell, y * cell), Size(cell, cell))
+        }
+        if (img != null) Image(img, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha })
+    }
+}
+
+@Composable
+private fun ActionPill(label: String, primary: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Box(
+        modifier.height(44.dp).clip(RoundedCornerShape(22.dp)).background(if (primary) C.Amber else Color(0x22FFFFFF))
+            .clickable { onClick() }.padding(horizontal = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(label, style = body(13.sp, FontWeight.Bold, if (primary) C.OnAccent else C.TextHi), maxLines = 1) }
+}
+
+@Composable
+private fun ToolButton(icon: String, label: String, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Column(
+        modifier.clip(RoundedCornerShape(16.dp)).background(if (on) C.Amber.copy(alpha = 0.2f) else Color(0x1AFFFFFF))
+            .border(1.5.dp, if (on) C.Amber else Color.Transparent, RoundedCornerShape(16.dp))
+            .clickable { Haptics.tick(); onClick() }.padding(vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Ico(icon, if (on) C.AmberText else C.TextHi, 22.dp)
+        Spacer(Modifier.height(4.dp))
+        Text(label, style = body(12.sp, FontWeight.Bold, if (on) C.AmberText else C.TextHi))
+    }
+}

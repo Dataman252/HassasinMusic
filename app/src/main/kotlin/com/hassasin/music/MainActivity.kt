@@ -97,6 +97,7 @@ sealed class Route {
     /** The Sound sheet; tab 0 EQ, 1 Bass, 2 Earphones, 3 Output. */
     data class Sound(val tab: Int = 0) : Route()
     data class FixArt(val albumKey: String? = null) : Route()
+    data object LayerEditor : Route()
     data object Settings : Route()
     data object Folders : Route()
     data object Credits : Route()
@@ -117,11 +118,12 @@ class Nav {
     val top get() = stack.last()
     /** The full screen under any open sheet. */
     val base get() = stack.lastOrNull { !it.isSheet } ?: Route.Home
-    fun go(r: Route) { if (stack.last() != r) stack.add(r) }
-    fun back(): Boolean = if (stack.size > 1) { stack.removeAt(stack.lastIndex); true } else false
-    fun tab(r: Route) { stack.clear(); stack.add(Route.Home); if (r != Route.Home) stack.add(r) }
+    fun go(r: Route) { if (stack.last() != r) { stack.add(r); Haptics.nav(true) } }
+    fun back(): Boolean = if (stack.size > 1) { stack.removeAt(stack.lastIndex); Haptics.nav(false); true } else false
+    fun tab(r: Route) { val was = stack.toList(); stack.clear(); stack.add(Route.Home); if (r != Route.Home) stack.add(r); if (stack.toList() != was) Haptics.nav(r != Route.Home) }
     /** From the player back to the library screen it was opened from (folder, album, list), not its first page. */
     fun toLibrary() {
+        Haptics.nav(false)
         while (stack.size > 1 && (stack.last() == Route.Player || stack.last().isSheet)) stack.removeAt(stack.lastIndex)
         if (stack.last() == Route.Player) tab(Route.Home)
     }
@@ -284,10 +286,11 @@ class MainActivity : ComponentActivity() {
                                     Route.Home -> LibraryHub(nav)
                                     is Route.Category -> CategoryScreen(nav, r.kind)
                                     is Route.AlbumDetail -> AlbumScreen(nav, r.key)
-                                    is Route.Tracks -> TracksScreen(nav, r)
+                                    is Route.Tracks -> if (r.kind == "artist") ArtistScreen(nav, r) else TracksScreen(nav, r)
                                     Route.Search -> SearchScreen(nav)
                                     Route.Player -> PlayerScreen(nav)
                                     is Route.FixArt -> FixArtScreen(nav, r.albumKey)
+                                    is Route.LayerEditor -> LayerEditorScreen(nav)
                                     Route.Settings -> SettingsScreen(nav)
                                     Route.Folders -> FoldersScreen(nav)
                                     Route.Credits -> CreditsScreen(nav)
@@ -315,6 +318,8 @@ class MainActivity : ComponentActivity() {
                     WhatsNew(nav)
                     SelectionBar()
                     CoverBubbleLayer()
+                    // The cover's bubble menu asked for the 3D layers editor.
+                    LayerEditorNav.request?.let { a -> LaunchedEffect(a) { LayerEditorNav.album = a; LayerEditorNav.request = null; nav.go(Route.LayerEditor) } }
                     VolumeKnobLayer()
                     AddToPlaylistDialog()
                     DeleteDialog()

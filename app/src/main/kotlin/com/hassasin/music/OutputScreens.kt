@@ -377,7 +377,7 @@ private val SECTIONS = listOf(
     SettingsSection("fx", "Equalizer & effects", "EQ, bass, earphone tuning, effects", I.Eq, listOf("Equalizer", "EQ", "Bass", "Tone", "Tuning", "Effects", "Earphones", "AutoEQ", "Earphone correction"), "SOUND", Route.Sound(0)),
     SettingsSection("playback", "Playback", "Gapless, crossfade, ReplayGain", I.Play, listOf("Crossfade", "Gapless", "ReplayGain", "Loudness", "Two-finger volume", "Volume twist", "Volume knob", "Resume with headphones", "Shortest song"), "SOUND"),
     SettingsSection("library", "Library", "Music folders, tab order, refresh", I.Folder, listOf("Library tabs", "Arrange tabs", "Tab order", "Music folders", "Hidden folders", "Read the library again", "Refresh", "Playlists"), "LIBRARY & LOOK"),
-    SettingsSection("look", "Look", "Theme, visualizer, seek bar, cover", I.Image, listOf("Look", "Glow", "Soft", "Flow", "Theme", "Visualizer", "Seek bar", "Cover on song change", "Cover animation", "Cover sharpness", "Haptic strength", "Haptic feel", "Vibration", "Vibration intensity", "Haptics", "Beat vibration", "Bass vibration", "Beat sync"), "LIBRARY & LOOK"),
+    SettingsSection("look", "Look", "Theme, visualizer, seek bar, cover", I.Image, listOf("Look", "Glow", "Soft", "Flow", "Theme", "Visualizer", "Seek bar", "Cover on song change", "Cover animation", "Cover sharpness", "Haptic strength", "Haptic feel", "Vibration", "Vibration intensity", "Haptics", "Beat vibration", "Bass vibration", "Beat sync", "3D tilt", "Parallax", "Depth", "Tilt", "Layers that move", "Subject", "Text layer"), "LIBRARY & LOOK"),
     SettingsSection("lyrics", "Lyrics & covers", "Find online, Hinglish, Wi-Fi only", I.Lyrics, listOf("Lyrics online", "Hinglish", "Album art online", "Covers from Apple", "Album pictures", "Fix covers", "Wi-Fi only"), "LIBRARY & LOOK"),
     SettingsSection("lock", "Lock screen & notification", "Lock player, buttons, widget", I.Phone, listOf("Lock screen player", "Notification player", "Second line", "Live lyrics", "Notification buttons", "Widget"), "LIBRARY & LOOK"),
     SettingsSection("about", "Help & about", "Tour, what's new, updates, support", I.Star, listOf("Take the tour", "Updates", "What's new", "Changelog", "Help improve", "Diagnostics", "Report", "Share the app", "Support the developer", "Credits"), "APP"),
@@ -519,6 +519,25 @@ fun SettingsPageScreen(nav: Nav, key: String) {
                                 }
                                 Text("Not in Chip FLAC: there the sound is decoded on the phone's audio chip, where the app can't hear it. Uses some battery.", style = body(11.sp, color = C.TextLow))
                             }
+                        }
+                    }
+                    item {
+                        ChoiceRow("3D tilt", listOf("off" to "Off", "whole" to "Whole cover", "layers" to "Layers"), s.tilt3d,
+                            "Tilt the phone on the player: only the album art moves. Whole cover turns the picture as one piece; Layers lifts the cover's main subject and its printed text off the picture so they float at their own depth (worked out on the phone, once per album). Off stops the motion sensor.") { k -> AppState.update { it.copy(tilt3d = k) } }
+                    }
+                    if (s.tilt3d == "layers") item {
+                        val on = s.tiltLayers.split(',').filter { it.isNotBlank() }.toSet()
+                        Column(Modifier.fillMaxWidth().raised().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("Layers that move", style = body(14.sp, FontWeight.Bold))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf("back" to "Background", "subject" to "Subject", "text" to "Text").forEach { (k, label) ->
+                                    Chip(label, k in on) {
+                                        val next = if (k in on) on - k else on + k
+                                        AppState.update { it.copy(tiltLayers = listOf("back", "subject", "text").filter { x -> x in next }.joinToString(",")) }
+                                    }
+                                }
+                            }
+                            Text("A layer that is off stays flat on the picture. Turn Text off if a cover's lettering splits oddly.", style = body(11.sp, color = C.TextLow))
                         }
                     }
                     item { ChoiceRow("Visualizer", listOf("off" to "Off", "wave" to "Wave", "bars" to "Bars", "mirror" to "Mirror"), s.vizStyle) { k -> AppState.update { it.copy(vizStyle = k) } } }

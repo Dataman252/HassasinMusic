@@ -86,6 +86,19 @@ object Haptics {
         else VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK)
     }
 
+    /**
+     * Moving between screens: a click going forward, a lighter, lower tick going back. Skipped when a tap
+     * has just been felt (the tap that opened the screen is already the feedback), so it never doubles.
+     */
+    fun nav(forward: Boolean) = send(45) {
+        when {
+            forward && clickOk -> prim(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.55f)
+            !forward && lowTickOk -> prim(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.9f)
+            tickOk -> prim(VibrationEffect.Composition.PRIMITIVE_TICK, 0.75f)
+            else -> VibrationEffect.createPredefined(if (forward) VibrationEffect.EFFECT_CLICK else VibrationEffect.EFFECT_TICK)
+        }
+    }
+
     /** A soft bump: a list reaching its end. */
     fun bump() = send(60) {
         when {

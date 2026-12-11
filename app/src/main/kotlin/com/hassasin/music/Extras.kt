@@ -130,6 +130,20 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.19.0" to listOf(
+            "3D album art: tilt the phone and the cover comes alive. In Layers, the cover is split on the phone into its background, its main subject and its printed text, and each floats at its own depth with a soft shadow under the subject. Only the album art moves; the rest of the player stays still. Choose Off, Whole cover or Layers, and which layers move (Background, Subject, Text), in Settings › Look",
+            "Artist pages: the artist's photo across the top (looked up online once and kept; follows Wi-Fi only), with their albums and every song. Hold the photo to try the next match. The photo glides at half speed as you scroll, and so does the cover on album pages",
+            "A to Z is now true A to Z everywhere: accents, curly quotes and file-name track numbers no longer push songs out of place, and other scripts come after English",
+            "Play and Shuffle in a folder follow the order you picked with Sort, so the queue matches the list",
+            "3D layers editor: hold the album art and drag onto 3D layers. A layers panel like a photo editor: each layer shows its own cut-out, the top one is in front, and you drag the handle to move a layer forward or back. Tap the picture to pick the layer under your finger; the picked layer is outlined and everything else dims. Draw a loop around anything to cut it, check the outline (snapped to edges or exactly your loop), then keep it as a new layer, add it to the picked layer or remove it from it. Add and Erase brushes for fine-tuning, depth for every layer, a live 3D preview, undo, reset, and 3D off for a single cover",
+            "Artists tab: square photo tiles with rounded corners, the artists you have the most songs by first",
+            "Scroll bar on long lists: drag it to jump, with the letter you are on",
+            "Sorting by file name now shows the file names in the list, so the order makes sense",
+        ),
+        "0.18.1" to listOf(
+            "Haptics when you move around: a click going to a new screen, a softer tick going back (back button, back gesture, swiping the player away), and none extra when a tap already clicked",
+            "Swiping songs is felt: a detent the moment the swipe passes halfway, and a click when the new song lands; nothing if it springs back",
+        ),
         "0.18.0" to listOf(
             "Two-finger volume twist: on the player, put two fingers anywhere and twist. Clockwise is louder, anticlockwise quieter. A big steel knob follows your fingers smoothly, with a glow that grows with the volume and the exact number on top; it closes the moment you lift. It moves the same volume as the phone's keys (USB DAC, Direct Volume Control or Android's). Switch it off in Settings › Playback",
             "Haptics everywhere: every tap is felt, every list has a detent per row (firm when you scroll slowly, a fine texture when fast, a soft bump at the end), the seek bar ticks as you scrub, and the volume knob clicks on every step with a double click at the top and bottom. Choose how strong it feels (Off, Light, Medium, Strong, Max) in Settings › Look › Haptic strength",
