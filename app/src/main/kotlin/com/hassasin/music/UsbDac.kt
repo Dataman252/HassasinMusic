@@ -79,6 +79,7 @@ data class DacLayout(
 
             var ifNum = -1; var alt = 0; var cls = 0; var sub = 0
             var channels = 0; var slot = 0; var bits = 0
+            var pcm = true // this alt's AS_GENERAL says PCM (Type I, bmFormats bit 0); RAW_DATA (bit 31, native DSD) is not
             var i = 0
             while (i + 1 < raw.size) {
                 val len = u8(raw, i)
@@ -87,7 +88,7 @@ data class DacLayout(
                 when (u8(d, 1)) {
                     0x04 -> {
                         ifNum = u8(d, 2); alt = u8(d, 3); cls = u8(d, 5); sub = u8(d, 6)
-                        channels = 0; slot = 0; bits = 0
+                        channels = 0; slot = 0; bits = 0; pcm = true
                         if (cls == 1 && sub == 1) { ac = ifNum; uac2 = u8(d, 7) == 0x20 }
                     }
                     0x24 -> if (cls == 1 && len >= 3) {
@@ -96,14 +97,20 @@ data class DacLayout(
                             if (st == 0x02 && len >= 8) inputs += Terminal(u8(d, 3), u16(d, 4), u8(d, 7))
                             if (st == 0x06 && len >= 10) units += Unit(u8(d, 3), u8(d, 4), (0 until (len - 6) / 4).map { u32(d, 5 + it * 4) })
                         } else if (sub == 2) {
-                            if (st == 0x01 && len >= 11) { streams[ifNum] = u8(d, 3); channels = u8(d, 10) }
+                            if (st == 0x01 && len >= 11) {
+                                streams[ifNum] = u8(d, 3); channels = u8(d, 10)
+                                // UAC2 AS_GENERAL: bFormatType at 5, bmFormats at 6. A DAC's native-DSD alt (RAW_DATA) often has the
+                                // same 32-bit slots as its PCM alt; PCM sent there plays as loud noise. Only PCM alts are used.
+                                val type = u8(d, 5).toLong(); val fmts = u32(d, 6).toLong() and 0xFFFFFFFFL
+                                pcm = (type == 0L || type == 1L) && (fmts and 0x80000000L) == 0L && (fmts == 0L || (fmts and 1L) != 0L)
+                            }
                             if (st == 0x02 && len >= 6) { slot = u8(d, 4); bits = u8(d, 5) }
                         }
                     }
                     0x05 -> if (cls == 1 && sub == 2 && alt > 0) {
                         val addr = u8(d, 2)
                         val attrs = u8(d, 3)
-                        if (addr and 0x80 == 0 && attrs and 3 == 1 && (attrs shr 4) and 3 == 0 && slot > 0) {
+                        if (addr and 0x80 == 0 && attrs and 3 == 1 && (attrs shr 4) and 3 == 0 && slot > 0 && pcm) {
                             val mp = u16(d, 4)
                             alts.getOrPut(ifNum) { mutableListOf() } += Alt(alt, channels, slot, bits, addr, (mp and 0x7FF) * (((mp shr 11) and 3) + 1), u8(d, 6))
                         }

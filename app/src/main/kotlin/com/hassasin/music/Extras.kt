@@ -130,6 +130,9 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.21.1" to listOf(
+            "USB DAC fix: on DACs that also offer native DSD (iBasso DC04 Ultra and others), USB Direct could pick the DAC's DSD mode and send PCM into it, which played as loud noise or no music. The app now reads each mode's format and only ever uses PCM modes",
+        ),
         "0.21.0" to listOf(
             "Haptics has its own place in Settings: touch strength and Beat vibration, no longer hidden inside Look",
             "Bass you can feel (Settings › Haptics): a steady rumble that follows the bass line, in time with what you hear, with its own intensity and the Bluetooth sync. Use it or Beat vibration, one at a time",
