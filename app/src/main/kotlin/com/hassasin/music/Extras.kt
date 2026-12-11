@@ -130,6 +130,9 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.19.11" to listOf(
+            "Swiping up on the player (or tapping Library) always lands in the library: opening the player from Settings no longer sends you back to Settings",
+        ),
         "0.19.10" to listOf(
             "3D layers editor: Reach for Text only and Magic. Slide it wider to take in more shades of the letter colours (or more around what you tapped with Magic: softer edges of a person, more of a colour patch) and the parts that were left out fill in; slide it tighter to keep less. The cut updates as you slide",
         ),

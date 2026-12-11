@@ -121,10 +121,15 @@ class Nav {
     fun go(r: Route) { if (stack.last() != r) { stack.add(r); Haptics.nav(true) } }
     fun back(): Boolean = if (stack.size > 1) { stack.removeAt(stack.lastIndex); Haptics.nav(false); true } else false
     fun tab(r: Route) { val was = stack.toList(); stack.clear(); stack.add(Route.Home); if (r != Route.Home) stack.add(r); if (stack.toList() != was) Haptics.nav(r != Route.Home) }
-    /** From the player back to the library screen it was opened from (folder, album, list), not its first page. */
+    /**
+     * From the player back to the library screen it was opened from (folder, album, list), not its first page.
+     * Settings and editors opened on the way are skipped too: the player opened from Settings goes to the library.
+     */
     fun toLibrary() {
         Haptics.nav(false)
-        while (stack.size > 1 && (stack.last() == Route.Player || stack.last().isSheet)) stack.removeAt(stack.lastIndex)
+        fun notLibrary(r: Route) = r == Route.Player || r.isSheet || r == Route.Settings || r is Route.SettingsPage ||
+            r == Route.QualitySetup || r == Route.Credits || r == Route.LayerEditor || r is Route.EditTags
+        while (stack.size > 1 && notLibrary(stack.last())) stack.removeAt(stack.lastIndex)
         if (stack.last() == Route.Player) tab(Route.Home)
     }
 }
