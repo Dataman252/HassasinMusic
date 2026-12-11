@@ -160,7 +160,7 @@ class NativeDirectSession private constructor() : DirectOut {
     private var headBase = 0L
     private var lastHead = 0L
     private var wraps = 0L
-    @Volatile private var gain = 1f
+    private val soft = SoftGain()
 
     companion object {
         fun open(): NativeDirectSession? = if (DirectHd.ready) NativeDirectSession() else null
@@ -194,7 +194,8 @@ class NativeDirectSession private constructor() : DirectOut {
         handle = h
         outRate = hz
         written = 0; headBase = 0; lastHead = 0; wraps = 0
-        DirectHdNative.setVolume(h, gain)
+        // Android's volume is not used here: the app scales the samples itself (SoftGain).
+        DirectHdNative.setVolume(h, 1f)
         AndroidDirectSession.lastDirect = DirectHdNative.isDirect(h)
         AndroidDirectSession.lastNative = true
         return true
@@ -210,8 +211,9 @@ class NativeDirectSession private constructor() : DirectOut {
 
     override fun write(data: ByteArray, offset: Int, length: Int): Int {
         if (handle == 0L) return -1
-        val n = DirectHdNative.write(handle, data, offset, length)
-        if (n > 0) written += n / 8
+        val src = soft.prepare(data, offset, length)
+        val n = DirectHdNative.write(handle, src, if (src === data) offset else 0, length)
+        if (n > 0) { written += n / 8; soft.wrote(n / 8) }
         return n
     }
 
@@ -245,8 +247,7 @@ class NativeDirectSession private constructor() : DirectOut {
     override fun close() = release()
 
     override fun setVolumeDb(db: Double): Double {
-        gain = Math.pow(10.0, db / 20.0).toFloat().coerceIn(0f, 1f)
-        if (handle != 0L) DirectHdNative.setVolume(handle, gain)
+        soft.set(db)
         return db
     }
 }

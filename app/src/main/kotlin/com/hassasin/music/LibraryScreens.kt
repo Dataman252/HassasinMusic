@@ -189,15 +189,15 @@ fun AlbumGrid(nav: Nav, lib: LibraryData, pad: PaddingValues) {
 /** A list that starts where the same tab was last scrolled to (changing size keeps your place). */
 @Composable
 internal fun rememberAnchoredList(kind: String): androidx.compose.foundation.lazy.LazyListState {
-    val s = androidx.compose.foundation.lazy.rememberLazyListState(LibSize.anchor[kind] ?: 0)
-    LaunchedEffect(s) { androidx.compose.runtime.snapshotFlow { s.firstVisibleItemIndex }.collect { LibSize.anchor[kind] = it } }
+    val s = androidx.compose.foundation.lazy.rememberLazyListState(LibSize.anchor[kind] ?: 0, LibSize.anchorOff[kind] ?: 0)
+    LaunchedEffect(s) { androidx.compose.runtime.snapshotFlow { s.firstVisibleItemIndex to s.firstVisibleItemScrollOffset }.collect { (i, o) -> LibSize.anchor[kind] = i; LibSize.anchorOff[kind] = o } }
     return s
 }
 
 @Composable
 internal fun rememberAnchoredGrid(kind: String): androidx.compose.foundation.lazy.grid.LazyGridState {
-    val s = androidx.compose.foundation.lazy.grid.rememberLazyGridState(LibSize.anchor[kind] ?: 0)
-    LaunchedEffect(s) { androidx.compose.runtime.snapshotFlow { s.firstVisibleItemIndex }.collect { LibSize.anchor[kind] = it } }
+    val s = androidx.compose.foundation.lazy.grid.rememberLazyGridState(LibSize.anchor[kind] ?: 0, LibSize.anchorOff[kind] ?: 0)
+    LaunchedEffect(s) { androidx.compose.runtime.snapshotFlow { s.firstVisibleItemIndex to s.firstVisibleItemScrollOffset }.collect { (i, o) -> LibSize.anchor[kind] = i; LibSize.anchorOff[kind] = o } }
     return s
 }
 

@@ -24,7 +24,7 @@ class AndroidDirectSession private constructor() : DirectOut {
     private var headBase = 0L
     private var lastHead = 0L
     private var wraps = 0L
-    @Volatile private var gain = 1f
+    private val soft = SoftGain()
 
     companion object {
         /** 32-bit integer PCM for apps arrived in Android 12. */
@@ -154,7 +154,8 @@ class AndroidDirectSession private constructor() : DirectOut {
                 .setTransferMode(AudioTrack.MODE_STREAM).build()
         }.getOrNull() ?: return false
         if (t.state != AudioTrack.STATE_INITIALIZED) { t.release(); return false }
-        t.setVolume(gain)
+        // Android's volume is not used here: the app scales the samples itself (SoftGain).
+        t.setVolume(1f)
         // Android refuses rate changes on a direct stream: that tells whether this one got the direct output.
         lastDirect = probe(t, hz)
         lastNative = false
@@ -175,8 +176,9 @@ class AndroidDirectSession private constructor() : DirectOut {
 
     override fun write(data: ByteArray, offset: Int, length: Int): Int {
         val t = track ?: return -1
-        val n = t.write(data, offset, length, AudioTrack.WRITE_NON_BLOCKING)
-        if (n > 0) written += n / 8
+        val src = soft.prepare(data, offset, length)
+        val n = t.write(src, if (src === data) offset else 0, length, AudioTrack.WRITE_NON_BLOCKING)
+        if (n > 0) { written += n / 8; soft.wrote(n / 8) }
         return n
     }
 
@@ -206,8 +208,49 @@ class AndroidDirectSession private constructor() : DirectOut {
     override fun close() = release()
 
     override fun setVolumeDb(db: Double): Double {
-        gain = Math.pow(10.0, db / 20.0).toFloat().coerceIn(0f, 1f)
-        track?.setVolume(gain)
+        soft.set(db)
         return db
+    }
+}
+
+/**
+ * The app's volume applied to the 32-bit samples themselves. Many phones' direct outputs ignore Android's
+ * volume and the track's volume (found on a vivo phone: media volume at 0, music still loud), so this is
+ * the volume that always works there. A change is ramped over about 40 ms so it never clicks. At full
+ * volume the samples pass untouched (bit-perfect); at 0 they are silence.
+ */
+internal class SoftGain {
+    @Volatile private var target = 1.0
+    private var now = 1.0
+    private var buf = ByteArray(0)
+    private val ramp = 2048.0
+
+    fun set(db: Double) { target = if (db <= -119.0) 0.0 else Math.pow(10.0, db / 20.0).coerceIn(0.0, 1.0) }
+
+    /** The bytes to write: [data] itself at full volume, otherwise a scaled copy (starting at 0). */
+    fun prepare(data: ByteArray, offset: Int, length: Int): ByteArray {
+        val t = target
+        if (t == 1.0 && now == 1.0) return data
+        if (buf.size < length) buf = ByteArray(length)
+        if (t == 0.0 && now == 0.0) { java.util.Arrays.fill(buf, 0, length, 0); return buf }
+        var i = 0
+        for (f in 0 until length / 8) {
+            val g = now + (t - now) * minOf(1.0, f / ramp)
+            repeat(2) {
+                val o = offset + i
+                val v = (data[o].toInt() and 0xFF) or ((data[o + 1].toInt() and 0xFF) shl 8) or ((data[o + 2].toInt() and 0xFF) shl 16) or (data[o + 3].toInt() shl 24)
+                val w = Math.round(v * g).toInt()
+                buf[i] = w.toByte(); buf[i + 1] = (w shr 8).toByte(); buf[i + 2] = (w shr 16).toByte(); buf[i + 3] = (w shr 24).toByte()
+                i += 4
+            }
+        }
+        return buf
+    }
+
+    /** [frames] of the prepared bytes reached the output: the ramp moves on by that much. */
+    fun wrote(frames: Int) {
+        val t = target
+        now = if (frames >= ramp) t else now + (t - now) * (frames / ramp)
+        if (Math.abs(now - t) < 1e-6) now = t
     }
 }

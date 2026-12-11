@@ -197,7 +197,7 @@ object Playback {
         player.shuffleModeEnabled = s.shuffle
         player.repeatMode = when (s.repeat) { 1 -> Player.REPEAT_MODE_ALL; 2 -> Player.REPEAT_MODE_ONE; else -> Player.REPEAT_MODE_OFF }
         // Four times a second with the screen on; once a second with it off (battery).
-        scope.launch { while (true) { tick(); SleepTimer.tick(); PlayCounter.tick(current(), player.isPlaying); stallCheck(); if (DacVolume.on() != dacVolumeShown) { dacVolumeShown = DacVolume.on(); onDvcChanged() }; delay(if (Power.screenOn) 250 else 1000) } }
+        scope.launch { while (true) { tick(); SleepTimer.tick(); PlayCounter.tick(current(), player.isPlaying); stallCheck(); if (DacVolume.on() != dacVolumeShown || Dvc.on() != dvcShown) { dacVolumeShown = DacVolume.on(); dvcShown = Dvc.on(); Crossfade.apply(player); onDvcChanged() }; delay(if (Power.screenOn) 250 else 1000) } }
         scope.launch { while (true) { delay(1000); if (player.isPlaying) Reports.onPlaybackSecond(appContext) } }
         // Speed/pitch and ReplayGain follow their settings.
         scope.launch {
@@ -371,6 +371,8 @@ object Playback {
 
     /** Whether the session last told Android the DAC's volume is the player's (to tell it again when that changes). */
     private var dacVolumeShown = false
+    /** The same for the app's volume (it turns on by itself on the phone's direct outputs). */
+    private var dvcShown = false
 
     /**
      * Sets the audio up again at the same spot: after the DAC is plugged in or out, the output

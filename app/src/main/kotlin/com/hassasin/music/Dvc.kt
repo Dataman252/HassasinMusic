@@ -15,7 +15,13 @@ object Dvc {
     const val STEPS = 30
     const val DB_PER_STEP = 2.0
 
-    fun on(): Boolean = AppState.settings.value.dvc && !(UsbLive.active && UsbLive.kind == "usb")
+    fun on(): Boolean = (AppState.settings.value.dvc || forced()) && !(UsbLive.active && UsbLive.kind == "usb")
+
+    /**
+     * The phone's own direct outputs (Hi-Res Direct, MMAP direct): many phones ignore Android's volume there,
+     * so the app's volume is always the one the keys, the twist knob and the lock screen move.
+     */
+    fun forced(): Boolean = UsbLive.active && (UsbLive.kind == "android" || UsbLive.kind == "phone")
 
     fun step(): Int = AppState.settings.value.dvcStep.coerceIn(0, STEPS)
 

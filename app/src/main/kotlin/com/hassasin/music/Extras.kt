@@ -130,6 +130,11 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.24.1" to listOf(
+            "Pinch is smooth now: the list follows your fingers exactly, frame by frame, and after you let go it glides slowly and evenly to the new size (or back)",
+            "Your place in the list stays put when the size changes",
+            "Fixed: on Hi-Res Direct the volume knob and volume keys did little or nothing on some phones (music still playing at 0). The app now sets the volume itself on the phone's direct outputs: 0 is silent and every step counts. At full volume the sound is still untouched",
+        ),
         "0.24.0" to listOf(
             "Pinch to resize now works like Poweramp: one size per pinch, through 11 sizes for songs. Two columns of titles, titles only, roomy titles, title + artist, small, medium and large covers, then grids of 4, 3, 2 and 1 across. Albums and Artists get the same sizes without the two columns",
             "The list changes shape under your fingers while you pinch: every cover and title travels to its new place. Let go past a third of the way and it glides on to the new size; let go earlier and it glides back. You feel a click where letting go keeps the new size",
