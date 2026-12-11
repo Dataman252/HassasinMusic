@@ -130,6 +130,9 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.19.8" to listOf(
+            "3D layers editor: text-aware Brush and Erase. On a Text only cut (and on text layers kept from one), strokes only touch pixels coloured like the letters, so a stroke along a letter fills or clears just the letter with its own smooth edge, never a round blob. Switch it with Only letter colours",
+        ),
         "0.19.7" to listOf(
             "3D layers editor: Text only for the lasso. Draw a loop around a title and just the letters are picked, whatever the font: fill, outline, shadow and 3D sides included, background left behind, specks removed. When words are read inside the loop it starts on Text only; switch between Text only, Object and Exactly my loop before keeping the cut",
         ),

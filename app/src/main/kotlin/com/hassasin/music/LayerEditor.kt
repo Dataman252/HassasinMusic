@@ -257,7 +257,7 @@ object CoverEdits {
     }
 
     /** What [textSnap] found: the letters, and whether the text reader saw real words inside the loop. */
-    class TextCut(val mask: FloatArray, val readWords: Boolean)
+    class TextCut(val mask: FloatArray, val readWords: Boolean, val like: FloatArray)
 
     /**
      * Text only, whatever the font: the loop's own edge is the background (you draw around the words), so its colours
@@ -343,7 +343,12 @@ object CoverEdits {
             val x = i % N; val y = i / N
             for (dy in -1..1) for (dx in -1..1) { val xx = x + dx; val yy = y + dy; if (xx in 0 until N && yy in 0 until N) m[yy * N + xx] = 0f }
         }
-        return TextCut(m, read)
+        // How much every pixel of the cover looks like these letters (same colours test), for the text-aware brush.
+        val like = FloatArray(N * N) { i ->
+            val v = ground.minOf { g -> CoverLayers.dist(px[i], g) }
+            val a = ((v - (th - 10f)) / 20f).coerceIn(0f, 1f); a * a * (3 - 2 * a)
+        }
+        return TextCut(m, read, like)
     }
 
     /** Word boxes the text readers (Latin and Devanagari) find in an area of the cover, enlarged first so small type is read. */
@@ -433,7 +438,9 @@ fun LayerEditorScreen(nav: Nav) {
     var dirty by remember { mutableStateOf(false) }
     // A fresh cut waiting for a choice: the edge-snapped one and the plain loop.
     var pending by remember { mutableStateOf<FloatArray?>(null) }
-    var choices by remember { mutableStateOf<List<Pair<String, FloatArray>>>(emptyList()) }   // ways to read the same loop
+    var choices by remember { mutableStateOf<List<Triple<String, FloatArray, FloatArray?>>>(emptyList()) }   // ways to read the same loop (+ text guide)
+    val guides = remember { HashMap<EditLayer, FloatArray>() }   // text layers: how letter-like each pixel is
+    var textAware by remember { mutableStateOf(true) }
     val pendUndo = remember { ArrayDeque<FloatArray>() }   // brush strokes on the cut, before it is kept
     val thumbs = remember { mutableStateMapOf<EditLayer, ImageBitmap>() }
     val undo = remember { ArrayDeque<Step>() }
@@ -557,16 +564,25 @@ fun LayerEditorScreen(nav: Nav) {
         return out
     }
 
+    /** The letter-likeness map the brush follows now: the Text only cut being checked, or the picked text layer. */
+    fun guideFor(): FloatArray? {
+        val p = pending
+        return if (p != null) choices.firstOrNull { it.second === p }?.third else picked?.let { guides[it] }
+    }
+
     fun keepPending(how: String) {
         val m = pending ?: return
+        val g = guideFor()
         when (how) {
             "new" -> {
                 val front = layers.maxOfOrNull { it.depth } ?: 8f
                 val l = EditLayer("Cut ${layers.count { it.kind == "custom" } + 1}", "custom", min(24f, front + 2f), true, m.copyOf())
                 layers += l; picked = l; updateThumb(l)
+                if (g != null) guides[l] = g
                 record(Step.Group(listOf<Step>(Step.Added(l)) + claim(l)))
             }
             else -> picked?.let { l ->
+                if (how == "add" && g != null && guides[l] == null) guides[l] = g
                 val before = l.mask.copyOf()
                 for (i in l.mask.indices) l.mask[i] = if (how == "add") max(l.mask[i], m[i]) else min(l.mask[i], 1f - m[i])
                 record(Step.Group(listOf<Step>(Step.Mask(l, before)) + (if (how == "add") claim(l) else emptyList())))
@@ -579,11 +595,11 @@ fun LayerEditorScreen(nav: Nav) {
     }
 
     /** Works out a cut off the main thread and shows it for checking; [make] gives the ways to read it, best first. */
-    fun offerCut(msg: String, make: () -> List<Pair<String, FloatArray?>>) {
+    fun offerCut(msg: String, make: () -> List<Triple<String, FloatArray?, FloatArray?>>) {
         busy = msg
         scope.launch {
             val opts = withContext(Dispatchers.Default) { make() }
-                .mapNotNull { (k, m) -> if (m != null && m.count { it > 0.5f } > 30) k to m else null }
+                .mapNotNull { (k, m, g) -> if (m != null && m.count { it > 0.5f } > 30) Triple(k, m, g) else null }
             pendUndo.clear()
             choices = opts
             pending = opts.firstOrNull()?.second
@@ -658,7 +674,7 @@ fun LayerEditorScreen(nav: Nav) {
                                     if (tool == "magic") {
                                         val p = px ?: return@detectTapGestures
                                         val tl = tolerance
-                                        offerCut("Selecting…") { listOf("Selection" to CoverEdits.magic(p, x, y, tl)) }
+                                        offerCut("Selecting…") { listOf(Triple<String, FloatArray?, FloatArray?>("Selection", CoverEdits.magic(p, x, y, tl), null)) }
                                     } else layers.lastOrNull { it.mask[y * n + x] > 0.5f }?.let { pick(it) }
                                 }
                             }
@@ -684,9 +700,9 @@ fun LayerEditorScreen(nav: Nav) {
                                             val pts = loop.map(::img); loop = emptyList()
                                             offerCut("Finding its edges…") {
                                                 val text = CoverEdits.textSnap(p, pts)
-                                                val obj = "Object" to CoverEdits.snap(p, pts)
-                                                val txt = "Text only" to text?.mask
-                                                val raw = "Exactly my loop" to CoverEdits.rasterize(pts)
+                                                val obj = Triple<String, FloatArray?, FloatArray?>("Object", CoverEdits.snap(p, pts), null)
+                                                val txt = Triple<String, FloatArray?, FloatArray?>("Text only", text?.mask, text?.like)
+                                                val raw = Triple<String, FloatArray?, FloatArray?>("Exactly my loop", CoverEdits.rasterize(pts), null)
                                                 // Words read inside the loop: text first; otherwise the object.
                                                 if (text?.readWords == true) listOf(txt, obj, raw) else listOf(obj, txt, raw)
                                             }
@@ -696,8 +712,9 @@ fun LayerEditorScreen(nav: Nav) {
                                             if (pm != null && before != null && p != null) {
                                                 pendUndo.addLast(before); if (pendUndo.size > 12) pendUndo.removeFirst()
                                                 val bx = strokeBox
+                                                val guided = textAware && guideFor() != null
                                                 scope.launch {
-                                                    if (snapEdges) withContext(Dispatchers.Default) {
+                                                    if (snapEdges && !guided) withContext(Dispatchers.Default) {
                                                         val refined = CoverLayers.refine(p, pm, n, n)
                                                         val pad = brush.toInt() + 6
                                                         for (y in max(0, bx[1] - pad)..min(n - 1, bx[3] + pad)) for (x in max(0, bx[0] - pad)..min(n - 1, bx[2] + pad)) pm[y * n + x] = refined[y * n + x]
@@ -712,8 +729,9 @@ fun LayerEditorScreen(nav: Nav) {
                                                 val bx = strokeBox
                                                 val adding = tool == "add"
                                                 val pad = brush.toInt() + 6
+                                                val guided = textAware && guideFor() != null
                                                 scope.launch {
-                                                    if (snapEdges) withContext(Dispatchers.Default) {
+                                                    if (snapEdges && !guided) withContext(Dispatchers.Default) {
                                                         val refined = CoverLayers.refine(p, layer.mask, n, n)
                                                         for (y in max(0, bx[1] - pad)..min(n - 1, bx[3] + pad)) for (x in max(0, bx[0] - pad)..min(n - 1, bx[2] + pad)) layer.mask[y * n + x] = refined[y * n + x]
                                                     }
@@ -734,6 +752,8 @@ fun LayerEditorScreen(nav: Nav) {
                                     finger = change.position; touch = change.position - off
                                     if (tool == "lasso") { loop = loop + change.position; return@detectDragGestures }
                                     val mask = pending ?: picked?.mask ?: return@detectDragGestures
+                                    // Text-aware: the stroke only reaches pixels coloured like the letters, with their own soft edge.
+                                    val guide = if (textAware) guideFor() else null
                                     // Paint a soft round dab along the finger (in the cover's own pixels).
                                     val a = img(change.previousPosition - off); val b = img(change.position - off)
                                     val r = brush
@@ -747,8 +767,8 @@ fun LayerEditorScreen(nav: Nav) {
                                             if (d >= 1f) continue
                                             // Solid out to the hardness, then a smooth fall-off; opacity caps how far one stroke goes.
                                             val u = if (d <= hardness) 1f else ((1f - d) / max(0.001f, 1f - hardness)).coerceIn(0f, 1f)
-                                            val f = u * u * (3f - 2f * u) * opacity
                                             val i = y * n + x
+                                            val f = u * u * (3f - 2f * u) * opacity * (guide?.get(i) ?: 1f)
                                             mask[i] = if (tool == "add") max(mask[i], f) else min(mask[i], 1f - f)
                                         }
                                         l = min(l, x0); t = min(t, y0); rr = max(rr, x1); bb = max(bb, y1)
@@ -864,6 +884,16 @@ fun LayerEditorScreen(nav: Nav) {
                         Text("Snap to edges", style = body(13.sp, color = C.TextMid), modifier = Modifier.weight(1f))
                         Chip(if (snapEdges) "On" else "Off", snapEdges) { snapEdges = !snapEdges }
                     }
+                    if (guideFor() != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Only letter colours", style = body(13.sp, color = C.TextMid), modifier = Modifier.weight(1f))
+                            Chip(if (textAware) "On" else "Off", textAware) { textAware = !textAware }
+                        }
+                        Text(
+                            if (textAware) "Brush and Erase only touch pixels coloured like the letters, so strokes follow each letter's edge." else "Brush and Erase paint everything under the brush.",
+                            style = body(11.sp, color = C.TextLow),
+                        )
+                    }
                 }
             }
             if (!previewOn) {
@@ -878,7 +908,7 @@ fun LayerEditorScreen(nav: Nav) {
                         Text("Your cut", style = display(15.sp, FontWeight.Medium))
                         Text("Check the outline on the cover. Fine-tune it with Brush and Erase, then choose where it goes.", style = body(12.sp, color = C.TextMid), modifier = Modifier.padding(top = 2.dp, bottom = 10.dp))
                         if (choices.size > 1) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            choices.forEach { (label, m) -> Chip(label, pend === m) { pending = m; pendUndo.clear(); paintOverlay() } }
+                            choices.forEach { (label, m, _) -> Chip(label, pend === m) { pending = m; pendUndo.clear(); paintOverlay() } }
                         }
                         Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
