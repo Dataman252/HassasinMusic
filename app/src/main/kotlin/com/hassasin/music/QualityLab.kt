@@ -713,6 +713,8 @@ fun QualityLabScreen(nav: Nav) {
                 }
             }
 
+            item { SystemEffectsCard() }
+
             if (p != null && p.testedAt > 0) {
                 // ---- What it can do
                 item {

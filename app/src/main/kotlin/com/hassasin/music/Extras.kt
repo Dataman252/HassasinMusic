@@ -130,6 +130,9 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.20.1" to listOf(
+            "Test my setup now shows the phone sound effects check (Dolby Atmos, DTS and others) too, right under your device",
+        ),
         "0.20.0" to listOf(
             "HRTF: speakers in your headphones. The music is placed in front of you, like two speakers, instead of inside your head (MIT KEMAR head measurements). Choose the speaker angle (30°, 45°, 60°), a small studio room or none, and the strength. Sound › Effects › HRTF",
             "Phone sound effects check: the Output screen and Test my setup show Dolby Atmos, DTS, Dirac, Android's spatial audio and other phone-wide effects this phone has, and whether they are on where the phone says so. They change the sound on Android's normal output (the mixer); Hi-Res Direct and USB Direct skip them. Open sound settings takes you to switch them off",
