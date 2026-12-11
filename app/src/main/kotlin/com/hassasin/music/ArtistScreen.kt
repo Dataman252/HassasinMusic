@@ -265,7 +265,7 @@ fun ArtistGrid(nav: Nav, lib: LibraryData) {
     val state = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
     Box(Modifier.fillMaxSize()) {
         androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
-            androidx.compose.foundation.lazy.grid.GridCells.Adaptive(104.dp), state = state,
+            androidx.compose.foundation.lazy.grid.GridCells.Fixed(AppState.settings.collectAsState().value.artistCols.coerceIn(1, 4)), state = state,
             contentPadding = PaddingValues(start = 16.dp, end = 22.dp, top = 4.dp, bottom = 24.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {

@@ -162,7 +162,7 @@ class LockActivity : ComponentActivity() {
             val settings by AppState.settings.collectAsState()
             Look.soft = settings.theme == "soft"
             Look.flow = settings.theme == "flow"
-            Look.purple = settings.accent == "purple"
+            Accent.apply(settings)
             Viz.enabled = settings.vizStyle != "off"
             LockPlayer { finish() }
         }

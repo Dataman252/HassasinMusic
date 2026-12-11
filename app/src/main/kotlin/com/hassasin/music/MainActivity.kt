@@ -229,7 +229,7 @@ class MainActivity : ComponentActivity() {
         val settings by AppState.settings.collectAsState()
         Look.soft = settings.theme == "soft"
         Look.flow = settings.theme == "flow"
-        Look.purple = settings.accent == "purple"
+        Accent.apply(settings)
         Viz.enabled = settings.vizStyle != "off"
         // Back: from the library it goes to Now playing (when a song is loaded); from Now playing over the
         // library it leaves the app, so the two never bounce back and forth.
@@ -239,7 +239,7 @@ class MainActivity : ComponentActivity() {
             if (nav.stack.size == 1) nav.go(Route.Player) else nav.back()
         }
         // Changing the look rebuilds every surface with the new colours.
-        key(settings.theme, settings.accent) {
+        key(settings.theme, settings.accent, settings.accentCustom) {
             // Haptics everywhere: every tap that goes through is felt, and every list has detents.
             val rowPx = with(LocalDensity.current) { 56.dp.toPx() }
             val hapticScroll = androidx.compose.runtime.remember(rowPx) { HapticScroll(rowPx) }

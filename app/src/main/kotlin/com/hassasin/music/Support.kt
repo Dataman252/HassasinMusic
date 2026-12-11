@@ -79,6 +79,8 @@ object ShareApp {
 object Donate {
     private const val PREFS = "donate"
     var showing by mutableStateOf(false)
+    /** Asked once per app session: changing the look or accent rebuilds the screens and must not ask again. */
+    @Volatile var askedThisSession = false
 
     fun shouldAsk(context: Context): Boolean {
         if (DONATE_URL.isBlank()) return false
@@ -100,15 +102,14 @@ object Donate {
 @Composable
 fun DonatePrompt() {
     val context = LocalContext.current
-    var asked by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        if (!asked && Donate.shouldAsk(context)) {
+        if (!Donate.askedThisSession && Donate.shouldAsk(context)) {
+            Donate.askedThisSession = true
             kotlinx.coroutines.delay(8_000)
             // Never on top of the What's new card: wait until it is closed.
             while (Changelog.showing || Tour.active) kotlinx.coroutines.delay(1_000)
             kotlinx.coroutines.delay(3_000)
             if (Tour.busyThisSession) return@LaunchedEffect
-            asked = true
             Donate.showing = true
         }
     }

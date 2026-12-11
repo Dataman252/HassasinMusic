@@ -177,11 +177,15 @@ fun AlbumCard(a: Album, size: androidx.compose.ui.unit.Dp, onClick: () -> Unit) 
 @Composable
 fun AlbumGrid(nav: Nav, lib: LibraryData, pad: PaddingValues) {
     val state = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
-    Box(Modifier.fillMaxSize()) {
+    // Covers across: 1-4 (pinch to change).
+    val cols = AppState.settings.collectAsState().value.albumCols.coerceIn(1, 4)
+    val gap = if (cols >= 4) 10.dp else 16.dp
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+        val card = (maxWidth - 40.dp - gap * (cols - 1)) / cols
         LazyVerticalGrid(
-            GridCells.Adaptive(150.dp), state = state, contentPadding = pad,
-            horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(18.dp),
-        ) { items(lib.albums, key = { it.key }) { a -> AlbumCard(a, 158.dp) { nav.go(Route.AlbumDetail(a.key)) } } }
+            GridCells.Fixed(cols), state = state, contentPadding = pad,
+            horizontalArrangement = Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) { items(lib.albums, key = { it.key }) { a -> AlbumCard(a, card) { nav.go(Route.AlbumDetail(a.key)) } } }
         GridScrollBar(state) { i -> lib.albums.getOrNull(i)?.title?.let(::letterOf) }
     }
 }
@@ -319,6 +323,15 @@ internal fun SortChip() {
                 androidx.compose.material3.DropdownMenuItem(
                     text = { Text(if (on) "✓  $label" else "    $label", style = body(14.sp, if (on) FontWeight.Bold else FontWeight.Normal, if (on) C.AmberText else C.TextHi)) },
                     onClick = { open = false; AppState.update { it.copy(songSortDesc = desc) } },
+                )
+            }
+            // Size without pinching (one hand, screen readers).
+            androidx.compose.material3.HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+            LibSize.SONG_SIZES.forEach { (k, label) ->
+                val on = set.songSize.toString() == k
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(if (on) "✓  Size: $label" else "    Size: $label", style = body(14.sp, if (on) FontWeight.Bold else FontWeight.Normal, if (on) C.AmberText else C.TextHi)) },
+                    onClick = { open = false; AppState.update { it.copy(songSize = k.toInt()) } },
                 )
             }
         }
@@ -542,7 +555,8 @@ fun LibraryHub(nav: Nav) {
                     (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220)) + androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(260)) { if (dir > 0) it / 10 else -it / 10 }) togetherWith
                         androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(140))
                 },
-                modifier = Modifier.weight(1f),
+                // Pinch to resize: song rows, or covers across on Albums and Artists.
+                modifier = Modifier.weight(1f).libraryPinch(curKind),
                 label = "library tab",
             ) { tab ->
                 when (tab) {

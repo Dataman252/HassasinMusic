@@ -28,8 +28,17 @@ data class AppSettings(
     val lyricsHinglish: Boolean = false,
     /** "flow" (the cover fills the screen, default), "glow" (cover-coloured light) or "soft" (matte, indigo accent). */
     val theme: String = "flow",
-    /** Accent colour for Glow and Flow: "amber" (default) or "purple" (the dragon logo's colour). Soft keeps indigo. */
+    /** Accent colour for Glow and Flow: "amber" (default), "purple" (the dragon logo's colour) or "custom". Soft keeps indigo. */
     val accent: String = "amber",
+    /** The custom accent (ARGB), picked on the colour wheel. */
+    val accentCustom: Int = 0xFF2FD4A0.toInt(),
+    /** Colours picked before, newest first (shown as swatches). */
+    val accentRecent: List<Int> = emptyList(),
+    /** Song rows in the library: 0 Compact, 1 Normal, 2 Large (pinch or Sort › Size). */
+    val songSize: Int = 1,
+    /** Album covers across (1-4) and artist photos across (1-4); pinch to change. */
+    val albumCols: Int = 2,
+    val artistCols: Int = 3,
     /** Flow became the default look (0.14.7): set once for people updating from before. */
     val flowDefault: Boolean = true,
     /** Seek bar style behind the play controls: wave, mirror, line, capsule, ring, dots, squiggle. */

@@ -483,8 +483,9 @@ fun SettingsPageScreen(nav: Nav, key: String) {
                             Segmented(listOf("Glow", "Soft", "Flow"), when (s.theme) { "soft" -> 1; "flow" -> 2; else -> 0 }) { i -> AppState.update { it.copy(theme = listOf("glow", "soft", "flow")[i]) } }
                             Text("Glow takes its light from each cover. Soft is matte and calm, with an indigo accent. Flow fills the screen with the cover and tints everything in its colour.", style = body(12.sp, color = C.TextMid))
                             Text("Accent", style = body(14.sp, FontWeight.Bold), modifier = Modifier.padding(top = 6.dp))
-                            Segmented(listOf("Amber", "Purple"), if (s.accent == "purple") 1 else 0) { i -> AppState.update { it.copy(accent = listOf("amber", "purple")[i]) } }
-                            Text(if (s.theme == "soft") "For Glow and Flow. Soft keeps its indigo." else "The colour of buttons, sliders and what is playing. Purple matches the dragon logo.", style = body(12.sp, color = C.TextMid))
+                            Segmented(listOf("Amber", "Purple", "Custom"), when (s.accent) { "purple" -> 1; "custom" -> 2; else -> 0 }) { i -> AppState.update { it.copy(accent = listOf("amber", "purple", "custom")[i]) } }
+                            Text(if (s.theme == "soft") "For Glow and Flow. Soft keeps its indigo." else "The colour of buttons, sliders and what is playing. Purple matches the dragon logo; Custom is any colour you like.", style = body(12.sp, color = C.TextMid))
+                            if (s.accent == "custom") AccentPicker(s.accentCustom, s.accentRecent) { c -> AppState.update { it.copy(accent = "custom", accentCustom = c, accentRecent = (listOf(c) + it.accentRecent).distinctBy { x -> x and 0xFFFFFF }.take(6)) } }
                         }
                     }
                     item { ChoiceRow("Visualizer", listOf("off" to "Off", "wave" to "Wave", "bars" to "Bars", "mirror" to "Mirror"), s.vizStyle) { k -> AppState.update { it.copy(vizStyle = k) } } }
@@ -621,6 +622,18 @@ fun SettingsPageScreen(nav: Nav, key: String) {
                     item {
                         SettingRow("Library tabs", LibTabs.visible(s).joinToString(", ") { it.label }, onClick = { nav.tab(Route.Home); Arrange.open = true }) {
                             RoundButton(I.Pencil, "Arrange library tabs", { nav.tab(Route.Home); Arrange.open = true }, 40.dp)
+                        }
+                    }
+                    item {
+                        Column(Modifier.fillMaxWidth().raised().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("Library sizes", style = body(14.sp, FontWeight.Bold))
+                            Text("Or pinch the library: two fingers apart for bigger, together for smaller.", style = body(12.sp, color = C.TextMid))
+                            Text("Song rows", style = body(13.sp, FontWeight.SemiBold))
+                            Segmented(LibSize.SONG_SIZES.map { it.second }, s.songSize.coerceIn(0, 2)) { i -> AppState.update { it.copy(songSize = i) } }
+                            Text("Albums across", style = body(13.sp, FontWeight.SemiBold))
+                            Segmented(listOf("1", "2", "3", "4"), s.albumCols.coerceIn(1, 4) - 1) { i -> AppState.update { it.copy(albumCols = i + 1) } }
+                            Text("Artists across", style = body(13.sp, FontWeight.SemiBold))
+                            Segmented(listOf("1", "2", "3", "4"), s.artistCols.coerceIn(1, 4) - 1) { i -> AppState.update { it.copy(artistCols = i + 1) } }
                         }
                     }
                     item { SettingRow("Music folders", if (s.musicFolders.isEmpty()) "Playing from every folder" else "Playing from ${s.musicFolders.size} chosen folder${if (s.musicFolders.size == 1) "" else "s"}", onClick = { nav.go(Route.Folders) }) { RoundButton(I.Folder, "Music folders", { nav.go(Route.Folders) }, 40.dp) } }

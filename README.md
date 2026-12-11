@@ -51,6 +51,7 @@
 - Missing or wrong covers are found automatically (MusicBrainz / Cover Art Archive, Apple's catalogue), with sure matches only.
 
 ### Library
+- **Pinch to resize:** two fingers apart for bigger rows and covers, together for smaller. Songs go Compact, Normal or Large; Albums and Artists show 1 to 4 covers across.
 - Tabs you can arrange: All songs, Recently played, Most played, Hi-Res, Albums, Artists, Genres, Folders, Recently added and Top rated.
 - Artist pages with the artist's photo, albums and every song.
 - Folders by storage (internal, SD card, USB drive) with the real folder tree.
@@ -60,7 +61,7 @@
 
 ### Lyrics and look
 - Synced lyrics from LRCLIB, fetched ahead of time. A Hinglish option shows Hindi lyrics in Roman letters.
-- Three looks: **Glow** (light from each cover), **Soft** (matte, raised controls) and **Flow** (full-screen cover that melts into its colour), with an **amber** (default) or **purple** accent.
+- Three looks: **Glow** (light from each cover), **Soft** (matte, raised controls) and **Flow** (full-screen cover that melts into its colour), with an **amber** (default), **purple** or **any colour you pick** on a colour wheel.
 - A live visualizer that also works over USB Direct, 7 seek-bar styles, and swipe the cover to change song.
 - Lock-screen player in your look, a home-screen widget, and notification controls with shuffle and repeat.
 

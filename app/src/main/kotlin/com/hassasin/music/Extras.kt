@@ -130,6 +130,12 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.23.0" to listOf(
+            "Your own accent colour: Settings › Look › Accent › Custom. A colour wheel, brightness, quick swatches with your recent colours, a hex code, or From cover to take the playing song's colour. Text shades are worked out so they stay readable",
+            "Pinch the library to resize it: two fingers apart for bigger, together for smaller. Songs snap between Compact, Normal and Large; Albums and Artists show 1 to 4 covers across. Each list keeps its own size",
+            "The same sizes without pinching: Size in the Sort menu, and Library sizes in Settings › Library",
+            "Fixed: changing the look or accent could bring up the coffee card again",
+        ),
         "0.22.0" to listOf(
             "New look: the Hassasin dragon. A new app icon (silver dragon around a purple sound wave), with a one-colour version for Android 13+ themed icons",
             "Launch screen: the dragon and the HASSASIN MUSIC name on black while the app opens",
