@@ -151,8 +151,19 @@ object CoverEdits {
         return build(px, e)
     }
 
+    /** No pixel in two layers: going from the front back, each layer loses what a layer in front of it already holds. */
+    fun exclusive(layers: List<EditLayer>) {
+        val taken = FloatArray(N * N)
+        for (l in layers.sortedByDescending { it.depth }) for (i in 0 until N * N) {
+            val v = min(l.mask[i], 1f - taken[i]); l.mask[i] = v
+            if (v > taken[i]) taken[i] = v
+        }
+    }
+
     fun build(px: IntArray, e: CoverEdit): CoverLayerSet? {
-        val shown = e.layers.filter { it.visible && it.mask.any { v -> v > 0.05f } }
+        val own = e.layers.map { EditLayer(it.name, it.kind, it.depth, it.visible, it.mask.copyOf()) }
+        exclusive(own)
+        val shown = own.filter { it.visible && it.mask.any { v -> v > 0.05f } }
         if (shown.isEmpty()) return null
         val union = FloatArray(N * N) { i -> shown.maxOf { it.mask[i] } }
         val grown = CoverLayers.blurMask(union, N, N)
@@ -262,6 +273,7 @@ object LayerEditorNav {
 
 private sealed class Step {
     class Mask(val layer: EditLayer, val before: FloatArray) : Step()
+    class Group(val steps: List<Step>) : Step()
     class Added(val layer: EditLayer) : Step()
     class Removed(val layer: EditLayer, val at: Int) : Step()
 }
@@ -374,6 +386,7 @@ fun LayerEditorScreen(nav: Nav) {
         sqImg = sq.asImageBitmap()
         val edit = withContext(Dispatchers.IO) { CoverEdits.load(album.key) }
         if (edit != null) {
+            CoverEdits.exclusive(edit.layers)
             layers.addAll(edit.layers.sortedBy { it.depth }); backDepth = edit.backDepth; off = edit.off
         } else {
             // Start from the automatic split.
@@ -403,6 +416,7 @@ fun LayerEditorScreen(nav: Nav) {
     fun record(step: Step) { undo.addLast(step); if (undo.size > 12) undo.removeFirst(); redo.clear(); dirty = true }
 
     fun applyStep(s: Step, back: Boolean): Step = when (s) {
+        is Step.Group -> Step.Group(s.steps.asReversed().map { applyStep(it, back) })
         is Step.Mask -> { val now = s.layer.mask.copyOf(); s.before.copyInto(s.layer.mask); updateThumb(s.layer); Step.Mask(s.layer, now) }
         is Step.Added -> if (back) { val i = layers.indexOf(s.layer); layers.remove(s.layer); Step.Removed(s.layer, max(0, i)) } else { layers += s.layer; Step.Added(s.layer) }
         is Step.Removed -> if (back) { layers.add(s.at.coerceAtMost(layers.size), s.layer); Step.Added(s.layer) } else { layers.remove(s.layer); Step.Removed(s.layer, s.at) }
@@ -412,17 +426,35 @@ fun LayerEditorScreen(nav: Nav) {
 
     fun dropPending() { pendUndo.clear(); pending = null; pendingSmart = null; pendingLoop = null; paintOverlay() }
 
+    /** The layer just cut or painted owns its pixels: they come out of every other layer. Returns the undo steps. */
+    fun claim(owner: EditLayer, x0: Int = 0, y0: Int = 0, x1: Int = n - 1, y1: Int = n - 1): List<Step> {
+        val out = ArrayList<Step>()
+        for (l in layers) {
+            if (l === owner) continue
+            var before: FloatArray? = null
+            for (y in max(0, y0)..min(n - 1, y1)) for (x in max(0, x0)..min(n - 1, x1)) {
+                val i = y * n + x
+                val v = min(l.mask[i], 1f - owner.mask[i])
+                if (v < l.mask[i] - 0.001f) { if (before == null) before = l.mask.copyOf(); l.mask[i] = v }
+            }
+            before?.let { out += Step.Mask(l, it); updateThumb(l) }
+        }
+        return out
+    }
+
     fun keepPending(how: String) {
         val m = pending ?: return
         when (how) {
             "new" -> {
                 val front = layers.maxOfOrNull { it.depth } ?: 8f
                 val l = EditLayer("Cut ${layers.count { it.kind == "custom" } + 1}", "custom", min(24f, front + 2f), true, m.copyOf())
-                layers += l; record(Step.Added(l)); picked = l; updateThumb(l)
+                layers += l; picked = l; updateThumb(l)
+                record(Step.Group(listOf<Step>(Step.Added(l)) + claim(l)))
             }
             else -> picked?.let { l ->
-                record(Step.Mask(l, l.mask.copyOf()))
+                val before = l.mask.copyOf()
                 for (i in l.mask.indices) l.mask[i] = if (how == "add") max(l.mask[i], m[i]) else min(l.mask[i], 1f - m[i])
+                record(Step.Group(listOf<Step>(Step.Mask(l, before)) + (if (how == "add") claim(l) else emptyList())))
                 updateThumb(l)
             }
         }
@@ -554,14 +586,17 @@ fun LayerEditorScreen(nav: Nav) {
                                         } else if (tool != "lasso") {
                                             val layer = picked; val before = strokeBefore
                                             if (layer != null && before != null && p != null) {
-                                                record(Step.Mask(layer, before))
                                                 val bx = strokeBox
+                                                val adding = tool == "add"
+                                                val pad = brush.toInt() + 6
                                                 scope.launch {
                                                     if (snapEdges) withContext(Dispatchers.Default) {
                                                         val refined = CoverLayers.refine(p, layer.mask, n, n)
-                                                        val pad = brush.toInt() + 6
                                                         for (y in max(0, bx[1] - pad)..min(n - 1, bx[3] + pad)) for (x in max(0, bx[0] - pad)..min(n - 1, bx[2] + pad)) layer.mask[y * n + x] = refined[y * n + x]
                                                     }
+                                                    // Painting into a layer takes those pixels out of the others.
+                                                    val taken = if (adding) claim(layer, bx[0] - pad, bx[1] - pad, bx[2] + pad, bx[3] + pad) else emptyList()
+                                                    record(Step.Group(listOf<Step>(Step.Mask(layer, before)) + taken))
                                                     paintOverlay(); updateThumb(layer)
                                                     if (previewOn) refreshPreview()
                                                 }

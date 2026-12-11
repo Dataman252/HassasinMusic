@@ -130,6 +130,9 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.19.6" to listOf(
+            "3D layers: no two layers share a pixel any more. A new cut, or anything you add or brush into a layer, is taken out of the other layers, so a cut never shows twice when the cover tilts. Undo puts it all back in one step, and layers saved before this are cleaned up (the front layer keeps the overlap)",
+        ),
         "0.19.5" to listOf(
             "3D layers editor: pinch with two fingers to zoom in up to 5× and move around the cover, while one finger keeps cutting and brushing. The loupe zooms further with it, and Reset in the corner goes back to the whole cover",
         ),
