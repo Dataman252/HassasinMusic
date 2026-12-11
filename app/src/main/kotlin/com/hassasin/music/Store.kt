@@ -64,6 +64,9 @@ data class AppSettings(
     val beatSyncMs: Int = 0,
     /** short (the original thump), medium or long: the same smooth fade, stretched. */
     val beatPulse: String = "short",
+    /** Bass you can feel: a steady rumble that follows the bass line (instead of Beat vibration's thumps). */
+    val bassFeel: Boolean = false,
+    val bassFeelIntensity: Int = 60,
     /** 3D tilt on the player: off, whole (the cover tilts as one) or layers (the cover split into depths). */
     val tilt3d: String = "layers",
     /** Which cover layers move apart in "layers" tilt: back, subject, text (comma list). */

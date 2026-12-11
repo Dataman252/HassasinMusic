@@ -372,16 +372,18 @@ private fun FixArtList(nav: Nav, lib: LibraryData) {
 /** One settings page and what it holds, for the section list and the search. */
 private data class SettingsSection(val key: String, val title: String, val about: String, val icon: String, val words: List<String>, val group: String, val go: Route? = null)
 
-/** Settings in 3 groups, each setting in one place only. */
+/** Settings in 4 groups, each setting in one place only. */
 private val SECTIONS = listOf(
     SettingsSection("audio", "Sound quality", "Output, Hi-Res Direct, test my setup", I.HiRes, listOf("Sound quality", "Audiophile", "Output", "Hi-Res Direct", "USB DAC", "Bit-perfect", "Purity", "Pure mode", "Test my setup", "Best sound setup", "DAC test", "Direct Volume Control", "DVC", "Volume", "App resampler", "Resampling", "Upsampling", "Rates", "Resampler filter", "Minimum phase", "Dither", "Bit depth", "Headroom", "Limiter", "DSD", "Output chain", "Battery", "Test tones", "Left and right", "Polarity", "Frequency sweep", "Noise floor", "Dolby", "Dolby Atmos", "DTS", "Spatial audio", "Phone sound effects", "Mixer"), "SOUND"),
-    SettingsSection("fx", "Equalizer & effects", "EQ, bass, earphone tuning, effects", I.Eq, listOf("Equalizer", "EQ", "Bass", "Tone", "Tuning", "Effects", "Earphones", "AutoEQ", "Earphone correction", "HRTF", "Crossfeed", "Speakers in headphones", "3D sound", "Convolver"), "SOUND", Route.Sound(0)),
-    SettingsSection("playback", "Playback", "Gapless, crossfade, ReplayGain", I.Play, listOf("Crossfade", "Gapless", "ReplayGain", "Loudness", "Two-finger volume", "Volume twist", "Volume knob", "Resume with headphones", "Shortest song"), "SOUND"),
-    SettingsSection("library", "Library", "Music folders, tab order, refresh", I.Folder, listOf("Library tabs", "Arrange tabs", "Tab order", "Music folders", "Hidden folders", "Read the library again", "Refresh", "Playlists"), "LIBRARY & LOOK"),
-    SettingsSection("look", "Look", "Theme, visualizer, seek bar, cover", I.Image, listOf("Look", "Glow", "Soft", "Flow", "Theme", "Visualizer", "Seek bar", "Cover on song change", "Cover animation", "Cover sharpness", "Haptic strength", "Haptic feel", "Vibration", "Vibration intensity", "Haptics", "Beat vibration", "Bass vibration", "Beat sync", "3D tilt", "Parallax", "Depth", "Tilt", "Layers that move", "Subject", "Text layer"), "LIBRARY & LOOK"),
-    SettingsSection("lyrics", "Lyrics & covers", "Find online, Hinglish, Wi-Fi only", I.Lyrics, listOf("Lyrics online", "Hinglish", "Album art online", "Covers from Apple", "Album pictures", "Fix covers", "Wi-Fi only"), "LIBRARY & LOOK"),
-    SettingsSection("lock", "Lock screen & notification", "Lock player, buttons, widget", I.Phone, listOf("Lock screen player", "Notification player", "Second line", "Live lyrics", "Notification buttons", "Widget"), "LIBRARY & LOOK"),
-    SettingsSection("about", "Help & about", "Tour, what's new, updates, support", I.Star, listOf("Take the tour", "Updates", "What's new", "Changelog", "Help improve", "Diagnostics", "Report", "Share the app", "Support the developer", "Credits"), "APP"),
+    SettingsSection("fx", "Equalizer & effects", "EQ, bass, earphones, HRTF, effects", I.Eq, listOf("Equalizer", "EQ", "Bass", "Tone", "Tuning", "Effects", "Earphones", "AutoEQ", "Earphone correction", "HRTF", "Crossfeed", "Speakers in headphones", "3D sound", "Convolver"), "SOUND", Route.Sound(0)),
+    SettingsSection("playback", "Playback", "Gapless, crossfade, ReplayGain, volume twist", I.Play, listOf("Crossfade", "Gapless", "ReplayGain", "Loudness", "Two-finger volume", "Volume twist", "Volume knob", "Resume with headphones"), "SOUND"),
+    SettingsSection("look", "Look", "Theme, visualizer, seek bar", I.Image, listOf("Look", "Glow", "Soft", "Flow", "Theme", "Visualizer", "Seek bar"), "FEEL & LOOK"),
+    SettingsSection("cover", "Album cover", "3D tilt, layers, song change, fix pictures", I.Layers, listOf("Album cover", "Cover on song change", "Cover animation", "Cover sharpness", "3D tilt", "Parallax", "Depth", "Tilt", "Layers that move", "3D layers", "Subject", "Text layer", "Album pictures", "Fix covers", "Missing covers"), "FEEL & LOOK"),
+    SettingsSection("haptics", "Haptics", "Touch strength, beat vibration, bass rumble", I.Vibrate, listOf("Haptics", "Touch strength", "Haptic strength", "Haptic feel", "Vibration", "Vibration intensity", "Beat vibration", "Bass vibration", "Beat sync", "Bass you can feel", "Rumble"), "FEEL & LOOK"),
+    SettingsSection("library", "Library", "Folders, tabs, shortest song, refresh", I.Folder, listOf("Library tabs", "Arrange tabs", "Tab order", "Music folders", "Hidden folders", "Shortest song", "Voice notes", "Read the library again", "Refresh", "Playlists"), "LIBRARY"),
+    SettingsSection("lyrics", "Lyrics & online", "Lyrics and art online, Hinglish, Wi-Fi only", I.Lyrics, listOf("Lyrics online", "Hinglish", "Album art online", "Covers from Apple", "Wi-Fi only", "Online"), "LIBRARY"),
+    SettingsSection("lock", "Lock screen & notification", "Lock player, buttons, widget", I.Phone, listOf("Lock screen player", "Notification player", "Second line", "Live lyrics", "Notification buttons", "Widget"), "LIBRARY"),
+    SettingsSection("about", "Help & about", "Tour, what's new & credits, updates", I.Star, listOf("Take the tour", "Updates", "What's new", "Changelog", "Help improve", "Diagnostics", "Report", "Share the app", "Support the developer", "Credits"), "APP"),
 )
 
 @Composable
@@ -482,12 +484,43 @@ fun SettingsPageScreen(nav: Nav, key: String) {
                             Text("Glow takes its light from each cover. Soft is matte and calm, with an indigo accent. Flow fills the screen with the cover and tints everything in its colour.", style = body(12.sp, color = C.TextMid))
                         }
                     }
+                    item { ChoiceRow("Visualizer", listOf("off" to "Off", "wave" to "Wave", "bars" to "Bars", "mirror" to "Mirror"), s.vizStyle) { k -> AppState.update { it.copy(vizStyle = k) } } }
+                    item { ChoiceRow("Seek bar", SeekStyles.ALL, s.seekStyle, "Sits behind the play controls; tap or drag anywhere on it to move through the song.") { k -> AppState.update { it.copy(seekStyle = k) } } }
+                }
+                "cover" -> {
                     item {
-                        ChoiceRow("Haptic strength", listOf("off" to "Off", "light" to "Light", "medium" to "Medium", "strong" to "Strong", "max" to "Max"), if (!s.haptics) "off" else s.hapticStrength,
+                        ChoiceRow("3D tilt", listOf("off" to "Off", "whole" to "Whole cover", "layers" to "Layers"), s.tilt3d,
+                            "Tilt the phone on the player: only the album art moves. Whole cover turns the picture as one piece; Layers lifts the cover's main subject and its printed text off the picture so they float at their own depth (worked out on the phone, once per album). Off stops the motion sensor.") { k -> AppState.update { it.copy(tilt3d = k) } }
+                    }
+                    if (s.tilt3d == "layers") item {
+                        val on = s.tiltLayers.split(',').filter { it.isNotBlank() }.toSet()
+                        Column(Modifier.fillMaxWidth().raised().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("Layers that move", style = body(14.sp, FontWeight.Bold))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf("back" to "Background", "subject" to "Subject", "text" to "Text").forEach { (k, label) ->
+                                    Chip(label, k in on) {
+                                        val next = if (k in on) on - k else on + k
+                                        AppState.update { it.copy(tiltLayers = listOf("back", "subject", "text").filter { x -> x in next }.joinToString(",")) }
+                                    }
+                                }
+                            }
+                            Text("A layer that is off stays flat on the picture. Turn Text off if a cover's lettering splits oddly.", style = body(11.sp, color = C.TextLow))
+                        }
+                    }
+                    item { ChoiceRow("Cover on song change", listOf("slide" to "Slide", "fade" to "Fade", "zoom" to "Zoom", "flip" to "Page turn", "mask" to "Circle reveal", "wipe" to "Straight reveal"), s.coverAnim) { k -> AppState.update { it.copy(coverAnim = k) } } }
+                    item { Column(Modifier.fillMaxWidth().raised().padding(14.dp)) { CoverSharpness(s.artSharpness) } }
+                    item { SettingRow("Album pictures", "See and fix covers that are missing or wrong", onClick = { nav.go(Route.FixArt()) }) { RoundButton(I.Image, "Album pictures", { nav.go(Route.FixArt()) }, 40.dp) } }
+                    item { Text("Cut a cover into your own 3D layers: hold the cover on the player and drop it on 3D layers.", style = body(12.sp, color = C.TextLow), modifier = Modifier.padding(horizontal = 4.dp)) }
+                }
+                "haptics" -> {
+                    item { Text("WHEN YOU TOUCH", style = eyebrow(), modifier = Modifier.padding(start = 4.dp, top = 4.dp)) }
+                    item {
+                        ChoiceRow("Touch strength", listOf("off" to "Off", "light" to "Light", "medium" to "Medium", "strong" to "Strong", "max" to "Max"), if (!s.haptics) "off" else s.hapticStrength,
                             "How hard you feel every tap, every row as you scroll, the seek bar and the volume knob. Pick one to feel it.") { k ->
                             AppState.update { if (k == "off") it.copy(haptics = false) else it.copy(haptics = true, hapticStrength = k) }
                         }
                     }
+                    item { Text("WITH THE MUSIC", style = eyebrow(), modifier = Modifier.padding(start = 4.dp, top = 8.dp)) }
                     item {
                         Column(Modifier.fillMaxWidth().raised().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -495,7 +528,7 @@ fun SettingsPageScreen(nav: Nav, key: String) {
                                     Text("Beat vibration", style = body(14.sp, FontWeight.Bold))
                                     Text("Feel the kick and bass in your hand, in time with the music", style = body(12.sp, color = C.TextMid))
                                 }
-                                Toggle(s.beatVibe, "Beat vibration") { v -> AppState.update { it.copy(beatVibe = v) }; if (v) BeatHaptics.preview() }
+                                Toggle(s.beatVibe, "Beat vibration") { v -> AppState.update { it.copy(beatVibe = v, bassFeel = if (v) false else it.bassFeel) }; if (v) BeatHaptics.preview() }
                             }
                             if (s.beatVibe) {
                                 ParamSlider("Intensity", s.beatIntensity.toDouble(), 5.0..100.0, 5.0, { "${it.toInt()} %" }) { v -> val n = v.toInt(); if (n != AppState.settings.value.beatIntensity) { AppState.update { it.copy(beatIntensity = n) }; BeatHaptics.preview() } }
@@ -523,28 +556,30 @@ fun SettingsPageScreen(nav: Nav, key: String) {
                         }
                     }
                     item {
-                        ChoiceRow("3D tilt", listOf("off" to "Off", "whole" to "Whole cover", "layers" to "Layers"), s.tilt3d,
-                            "Tilt the phone on the player: only the album art moves. Whole cover turns the picture as one piece; Layers lifts the cover's main subject and its printed text off the picture so they float at their own depth (worked out on the phone, once per album). Off stops the motion sensor.") { k -> AppState.update { it.copy(tilt3d = k) } }
-                    }
-                    if (s.tilt3d == "layers") item {
-                        val on = s.tiltLayers.split(',').filter { it.isNotBlank() }.toSet()
                         Column(Modifier.fillMaxWidth().raised().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("Layers that move", style = body(14.sp, FontWeight.Bold))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf("back" to "Background", "subject" to "Subject", "text" to "Text").forEach { (k, label) ->
-                                    Chip(label, k in on) {
-                                        val next = if (k in on) on - k else on + k
-                                        AppState.update { it.copy(tiltLayers = listOf("back", "subject", "text").filter { x -> x in next }.joinToString(",")) }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Bass you can feel", style = body(14.sp, FontWeight.Bold))
+                                    Text("A steady rumble that follows the bass line", style = body(12.sp, color = C.TextMid))
+                                }
+                                Toggle(s.bassFeel, "Bass you can feel") { v -> AppState.update { it.copy(bassFeel = v, beatVibe = if (v) false else it.beatVibe) }; if (v) BeatHaptics.previewRumble() }
+                            }
+                            if (s.bassFeel) {
+                                ParamSlider("Intensity", s.bassFeelIntensity.toDouble(), 5.0..100.0, 5.0, { "${it.toInt()} %" }) { v -> val n = v.toInt(); if (n != AppState.settings.value.bassFeelIntensity) { AppState.update { it.copy(bassFeelIntensity = n) }; BeatHaptics.previewRumble() } }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Sync ${if (s.beatSyncMs > 0) "+" else ""}${s.beatSyncMs} ms", style = body(13.sp, FontWeight.Bold))
+                                        Text("For Bluetooth: move the rumble later until it lands with the bass", style = body(11.sp, color = C.TextMid))
                                     }
+                                    RoundButton(I.Minus, "Rumble earlier", { AppState.update { it.copy(beatSyncMs = (it.beatSyncMs - 10).coerceAtLeast(-200)) } }, 36.dp)
+                                    Spacer(Modifier.width(8.dp))
+                                    RoundButton(I.Plus, "Rumble later", { AppState.update { it.copy(beatSyncMs = (it.beatSyncMs + 10).coerceAtMost(200)) } }, 36.dp)
                                 }
                             }
-                            Text("A layer that is off stays flat on the picture. Turn Text off if a cover's lettering splits oddly.", style = body(11.sp, color = C.TextLow))
+                            Text("One at a time: turning this on turns Beat vibration off. Not in Chip FLAC. The motor runs through the song, so it uses more battery than Beat vibration.", style = body(11.sp, color = C.TextLow))
                         }
                     }
-                    item { ChoiceRow("Visualizer", listOf("off" to "Off", "wave" to "Wave", "bars" to "Bars", "mirror" to "Mirror"), s.vizStyle) { k -> AppState.update { it.copy(vizStyle = k) } } }
-                    item { ChoiceRow("Seek bar", SeekStyles.ALL, s.seekStyle, "Sits behind the play controls; tap or drag anywhere on it to move through the song.") { k -> AppState.update { it.copy(seekStyle = k) } } }
-                    item { ChoiceRow("Cover on song change", listOf("slide" to "Slide", "fade" to "Fade", "zoom" to "Zoom", "flip" to "Page turn", "mask" to "Circle reveal", "wipe" to "Straight reveal"), s.coverAnim) { k -> AppState.update { it.copy(coverAnim = k) } } }
-                    item { Column(Modifier.fillMaxWidth().raised().padding(14.dp)) { CoverSharpness(s.artSharpness) } }
+                    item { HapticsCompare() }
                 }
                 "playback" -> {
                     item {
@@ -569,13 +604,6 @@ fun SettingsPageScreen(nav: Nav, key: String) {
                     }
                     item { SettingRow("Two-finger volume twist", "On the player, put two fingers down and twist: clockwise is louder. A steel knob shows the exact volume", onClick = { val v = !(s.fiveFingerVolume); AppState.update { it.copy(fiveFingerVolume = v) } }) { Toggle(s.fiveFingerVolume, "Two-finger volume twist") { v -> AppState.update { it.copy(fiveFingerVolume = v) } } } }
                     item { SettingRow("Resume with headphones", "Start again when headphones or Bluetooth reconnect within 30 minutes of being unplugged", onClick = { val v = !(s.autoResume); AppState.update { it.copy(autoResume = v) } }) { Toggle(s.autoResume, "Resume with headphones") { v -> AppState.update { it.copy(autoResume = v) } } } }
-                    item {
-                        SettingRow("Shortest song", "Leave out files under ${s.minDurationSec} s (voice notes, ringtones)") {
-                            RoundButton(I.Minus, "Shorter", { AppState.update { it.copy(minDurationSec = (it.minDurationSec - 15).coerceAtLeast(0)) } }, 40.dp)
-                            Spacer(Modifier.width(8.dp))
-                            RoundButton(I.Plus, "Longer", { AppState.update { it.copy(minDurationSec = (it.minDurationSec + 15).coerceAtMost(300)) } }, 40.dp)
-                        }
-                    }
                     item { Text("Speed, pitch and the sleep timer are in the player's ⋯ menu.", style = body(12.sp, color = C.TextLow), modifier = Modifier.padding(horizontal = 4.dp)) }
                 }
                 "audio" -> audiophileItems(nav, s, ctx)
@@ -584,7 +612,6 @@ fun SettingsPageScreen(nav: Nav, key: String) {
                     item { SettingRow("Hinglish", "Show lyrics in Indian scripts and Urdu in Roman letters", onClick = { val on = !(s.lyricsHinglish); AppState.update { it.copy(lyricsHinglish = on) } }) { Toggle(s.lyricsHinglish, "Hinglish") { on -> AppState.update { it.copy(lyricsHinglish = on) } } } }
                     item { SettingRow("Find album art online", "Missing pictures from MusicBrainz, sure matches only", onClick = { val on = !(s.autoArt); AppState.update { it.copy(autoArt = on) }; if (on) AppState.findMissingArt() }) { Toggle(s.autoArt, "Find album art online") { on -> AppState.update { it.copy(autoArt = on) }; if (on) AppState.findMissingArt() } } }
                     item { SettingRow("Covers from Apple's catalogue", "Best for Indian releases. Apple's terms allow its artwork for promoting its store; fine for personal use", onClick = { val on = !(s.artFromApple); AppState.update { it.copy(artFromApple = on) } }) { Toggle(s.artFromApple, "Covers from Apple's catalogue") { on -> AppState.update { it.copy(artFromApple = on) } } } }
-                    item { SettingRow("Album pictures", "See and fix covers that are missing or wrong", onClick = { nav.go(Route.FixArt()) }) { RoundButton(I.Image, "Album pictures", { nav.go(Route.FixArt()) }, 40.dp) } }
                     item { SettingRow("Online on Wi-Fi only", "No art or lyrics look-ups on mobile data", onClick = { val on = !(s.onlineOnWifiOnly); AppState.update { it.copy(onlineOnWifiOnly = on) } }) { Toggle(s.onlineOnWifiOnly, "Online on Wi-Fi only") { on -> AppState.update { it.copy(onlineOnWifiOnly = on) } } } }
                 }
                 "library" -> {
@@ -594,7 +621,24 @@ fun SettingsPageScreen(nav: Nav, key: String) {
                         }
                     }
                     item { SettingRow("Music folders", if (s.musicFolders.isEmpty()) "Playing from every folder" else "Playing from ${s.musicFolders.size} chosen folder${if (s.musicFolders.size == 1) "" else "s"}", onClick = { nav.go(Route.Folders) }) { RoundButton(I.Folder, "Music folders", { nav.go(Route.Folders) }, 40.dp) } }
-                    item { SettingRow("Hidden folders", s.hiddenFolders.joinToString(", ")) {} }
+                    item {
+                        Column(Modifier.fillMaxWidth().raised().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("Hidden folders", style = body(14.sp, FontWeight.Bold))
+                            Text(if (s.hiddenFolders.isEmpty()) "No folder is hidden." else "Songs in folders with these names are left out (voice notes, ringtones). Tap one to show its songs again.", style = body(12.sp, color = C.TextMid))
+                            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                s.hiddenFolders.forEach { name -> Chip("$name  ×", true) { AppState.update { it.copy(hiddenFolders = it.hiddenFolders - name) }; scanning = true; scope.launch { AppState.rescan(ctx); scanning = false } } }
+                                if (s.hiddenFolders != AppSettings().hiddenFolders) Chip("Hide the usual ones again", false) { AppState.update { it.copy(hiddenFolders = AppSettings().hiddenFolders) }; scanning = true; scope.launch { AppState.rescan(ctx); scanning = false } }
+                            }
+                        }
+                    }
+                    item {
+                        SettingRow("Shortest song", "Leave out files under ${s.minDurationSec} s (voice notes, ringtones)") {
+                            RoundButton(I.Minus, "Shorter", { AppState.update { it.copy(minDurationSec = (it.minDurationSec - 15).coerceAtLeast(0)) } }, 40.dp)
+                            Spacer(Modifier.width(8.dp))
+                            RoundButton(I.Plus, "Longer", { AppState.update { it.copy(minDurationSec = (it.minDurationSec + 15).coerceAtMost(300)) } }, 40.dp)
+                        }
+                    }
                     item {
                         SettingRow("Read the library again", if (scanning) "Reading…" else "After adding or deleting music", onClick = { scanning = true; scope.launch { AppState.rescan(ctx); scanning = false } }) {
                             RoundButton(I.Reset, "Read the library again", { scanning = true; scope.launch { AppState.rescan(ctx); scanning = false } }, 40.dp)
@@ -612,10 +656,9 @@ fun SettingsPageScreen(nav: Nav, key: String) {
                     item { UpdateRow() }
                     item { HelpImproveRow() }
                     item { SettingRow("Take the tour", "A 30-second walk around the player", onClick = { nav.tab(Route.Player); Tour.start() }) { RoundButton(I.Play, "Take the tour", { nav.tab(Route.Player); Tour.start() }, 40.dp) } }
-                    item { SettingRow("What's new", "Changes in every version", onClick = { nav.go(Route.Credits) }) { RoundButton(I.Star, "What's new", { nav.go(Route.Credits) }, 40.dp) } }
                     item { SettingRow("Share the app", "Send friends the download link", onClick = { ShareApp.share(ctx) }) { RoundButton(I.Share, "Share the app", { ShareApp.share(ctx) }, 40.dp) } }
                     item { SettingRow("Support the developer", "A coffee by UPI keeps new versions coming", onClick = { Donate.showing = true }) { RoundButton(I.Star, "Support the developer", { Donate.showing = true }, 40.dp) } }
-                    item { SettingRow("Credits", "Hassasin Music ${BuildConfig.VERSION_NAME} · who and what made it", onClick = { nav.go(Route.Credits) }) { RoundButton(I.Star, "Credits", { nav.go(Route.Credits) }, 40.dp) } }
+                    item { SettingRow("What's new & credits", "Hassasin Music ${BuildConfig.VERSION_NAME} · changes in every version, who and what made it", onClick = { nav.go(Route.Credits) }) { RoundButton(I.Star, "What's new & credits", { nav.go(Route.Credits) }, 40.dp) } }
                 }
             }
         }
@@ -717,6 +760,29 @@ private fun OutputChoice(m: OutputMode, on: Boolean, onPick: () -> Unit) {
                         modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (tag == "No app effects") Color.White.copy(alpha = 0.06f) else C.Amber.copy(alpha = 0.12f)).padding(horizontal = 7.dp, vertical = 3.dp),
                     )
                 }
+            }
+        }
+    }
+}
+
+
+/** Beat vibration next to Bass you can feel, so the choice is easy. */
+@Composable
+private fun HapticsCompare() {
+    val rows = listOf(
+        Triple("", "Beat vibration", "Bass you can feel"),
+        Triple("Feels like", "Thumps on the beat", "Rumble under the music"),
+        Triple("Best for", "Drums, EDM, hip-hop", "Bass lines, film songs"),
+        Triple("Battery", "Low: short taps", "Higher: motor keeps running"),
+    )
+    Column(Modifier.fillMaxWidth().raised().padding(14.dp)) {
+        Text("WHICH ONE?", style = eyebrow(), modifier = Modifier.padding(bottom = 6.dp))
+        rows.forEachIndexed { i, (k, a, b) ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val head = i == 0
+                Text(k, style = body(12.sp, color = C.TextMid), modifier = Modifier.width(72.dp))
+                Text(a, style = body(12.sp, if (head) FontWeight.Bold else FontWeight.Normal, if (head) C.TextHi else C.TextMid), modifier = Modifier.weight(1f))
+                Text(b, style = body(12.sp, if (head) FontWeight.Bold else FontWeight.Normal, if (head) C.TextHi else C.TextMid), modifier = Modifier.weight(1f))
             }
         }
     }

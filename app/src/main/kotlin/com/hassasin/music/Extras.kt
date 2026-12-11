@@ -130,6 +130,13 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.21.0" to listOf(
+            "Haptics has its own place in Settings: touch strength and Beat vibration, no longer hidden inside Look",
+            "Bass you can feel (Settings › Haptics): a steady rumble that follows the bass line, in time with what you hear, with its own intensity and the Bluetooth sync. Use it or Beat vibration, one at a time",
+            "Settings regrouped: Sound · Feel & look · Library · App. Album cover is new (3D tilt, layers, song-change animation, sharpness, fixing pictures); Look keeps theme, visualizer and seek bar",
+            "Shortest song moved to Library, Lyrics & covers is now Lyrics & online, and What's new and Credits are one row",
+            "Hidden folders can be changed: tap a folder to show its songs again",
+        ),
         "0.20.1" to listOf(
             "Test my setup now shows the phone sound effects check (Dolby Atmos, DTS and others) too, right under your device",
         ),

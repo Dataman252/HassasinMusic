@@ -39,7 +39,19 @@ object BeatHaptics {
     @Volatile private var posAt = 0L
     @Volatile private var lastMoveAt = 0L
 
-    fun on(): Boolean = AppState.settings.value.beatVibe
+    fun on(): Boolean = AppState.settings.value.let { it.beatVibe || it.bassFeel }
+    private fun rumbleOn(): Boolean = AppState.settings.value.bassFeel
+
+    // ---- Bass you can feel: the bass line's loudness every 20 ms, played as a steady rumble ----
+    private class Level(val atUs: Long, val amp: Int)
+    private const val MOTOR_LEAD_US = 30_000L
+    private val levels = ArrayDeque<Level>()
+    private val rLow = Biquad()
+    private var rRate = 0
+    private var rHop = 882
+    private var rAcc = 0.0; private var rN = 0
+    private var rPeak = 0.0
+    private var rStartUs = 0L
 
     // ---- Detection (runs on the playback thread) ----
     private var rate = 0
@@ -97,6 +109,7 @@ object BeatHaptics {
             }
             scratch[i] = sum / ch
         }
+        if (rumbleOn()) { feedRumble(frames, presentationTimeUs); return }
         val all = mode == "all"
         val gapHops = if (all) 22 else 26 // at least 110–130 ms between thumps
         for (i in 0 until frames) {
@@ -125,6 +138,29 @@ object BeatHaptics {
         }
     }
 
+    private fun feedRumble(frames: Int, presentationTimeUs: Long) {
+        if (rate != rRate) { rRate = rate; rLow.lowPass(rate, 120.0); rHop = (rate / 50).coerceAtLeast(64); rAcc = 0.0; rN = 0; rPeak = 0.0 }
+        val level = (AppState.settings.value.bassFeelIntensity / 100.0).coerceIn(0.0, 1.0)
+        for (i in 0 until frames) {
+            if (rN == 0) rStartUs = presentationTimeUs + (i.toLong() * 1_000_000L / rate)
+            val lo = rLow.run(scratch[i].toDouble())
+            rAcc += lo * lo; rN++
+            if (rN >= rHop) {
+                val rms = sqrt(rAcc / rN)
+                rAcc = 0.0; rN = 0
+                // The loudest bass lately (fading over a few seconds): quiet songs rumble as well as loud ones.
+                rPeak = maxOf(rms, rPeak * 0.995, 1e-4)
+                val rel = rms / rPeak
+                // Below a fifth of the recent peak: still. Above: rises faster than the bass, so hits stand out.
+                val shaped = if (rel < 0.2) 0.0 else Math.pow((rel - 0.2) / 0.8, 1.4)
+                val amp = (shaped * level * 255).toInt().coerceIn(0, 255)
+                synchronized(lock) { levels.addLast(Level(rStartUs, amp)); while (levels.size > 600) levels.removeFirst() }
+            }
+        }
+        val w = worker
+        if (w == null || !w.isAlive) start() else LockSupport.unpark(w)
+    }
+
     /** The sink says which place in the song is being heard now. */
     fun clock(positionUs: Long) {
         val now = SystemClock.elapsedRealtimeNanos()
@@ -134,7 +170,8 @@ object BeatHaptics {
 
     /** A seek, a new song or a stop: beats waiting for the old place are dropped. */
     fun flush() {
-        synchronized(lock) { queue.clear() }
+        synchronized(lock) { queue.clear(); levels.clear() }
+        rAcc = 0.0; rN = 0
         lastFedUs = Long.MIN_VALUE
         posUs = Long.MIN_VALUE
         sinceBeat = Int.MAX_VALUE / 2
@@ -166,7 +203,8 @@ object BeatHaptics {
 
     private fun loop() {
         while (true) {
-            if (!on()) { synchronized(lock) { queue.clear() }; LockSupport.parkNanos(500_000_000L); continue }
+            if (!on()) { synchronized(lock) { queue.clear(); levels.clear() }; LockSupport.parkNanos(500_000_000L); continue }
+            if (rumbleOn()) { rumbleStep(); continue }
             val next = synchronized(lock) { queue.firstOrNull() }
             if (next == null) { LockSupport.parkNanos(200_000_000L); continue }
             val heard = heardNowUs()
@@ -182,6 +220,40 @@ object BeatHaptics {
                 }
             }
         }
+    }
+
+    /** Plays the next 100 ms of the bass line's loudness as one waveform, when the music reaches it. */
+    private fun rumbleStep() {
+        val first = synchronized(lock) { levels.firstOrNull() }
+        if (first == null) { LockSupport.parkNanos(20_000_000L); return }
+        val heard = heardNowUs()
+        if (heard == null) { LockSupport.parkNanos(20_000_000L); return }
+        // The motor starts about 35 ms after it is asked (measured on a vivo LRA): ask that much early.
+        val wait = first.atUs + AppState.settings.value.beatSyncMs * 1000L - MOTOR_LEAD_US - heard
+        when {
+            wait < -60_000 -> synchronized(lock) { if (levels.firstOrNull() === first) levels.removeFirst() }
+            wait > 1_500 -> LockSupport.parkNanos((wait - 500).coerceAtMost(30_000) * 1000)
+            else -> {
+                val chunk = synchronized(lock) { List(minOf(5, levels.size)) { levels.removeFirst() } }
+                val v = vibrator ?: return
+                runCatching {
+                    if (chunk.all { it.amp == 0 }) v.cancel()
+                    else if (amp) v.vibrate(VibrationEffect.createWaveform(LongArray(chunk.size) { 20L }, IntArray(chunk.size) { chunk[it].amp }, -1))
+                }
+                // Sleep until just before the next chunk is due.
+                LockSupport.parkNanos((chunk.size * 20L - 4L).coerceAtLeast(1L) * 1_000_000L)
+            }
+        }
+    }
+
+    /** A sample rumble for the settings: one swell, at the chosen intensity. */
+    fun previewRumble() {
+        Thread {
+            val v = vibrator ?: return@Thread
+            val a = (AppState.settings.value.bassFeelIntensity / 100f * 255).toInt().coerceIn(1, 255)
+            val amps = IntArray(15) { i -> val x = if (i < 6) i / 5f else (14 - i) / 8f; (a * x).toInt().coerceIn(0, 255) }
+            runCatching { if (amp) v.vibrate(VibrationEffect.createWaveform(LongArray(15) { 40L }, amps, -1)) else v.vibrate(VibrationEffect.createOneShot(400, VibrationEffect.DEFAULT_AMPLITUDE)) }
+        }.start()
     }
 
     // ---- The thump ----
