@@ -422,7 +422,7 @@ object CoverLayers {
     }
 
     /** Up to [k] main colours of a set of pixels (a few rounds of k-means). */
-    private fun palette(c: List<Int>, k: Int): List<Int> {
+    internal fun palette(c: List<Int>, k: Int): List<Int> {
         if (c.isEmpty()) return listOf(0)
         val sorted = c.sortedBy { AColor.red(it) + AColor.green(it) + AColor.blue(it) }
         var centres = (0 until k).map { sorted[(it * 2 + 1) * sorted.size / (2 * k)] }
@@ -441,7 +441,7 @@ object CoverLayers {
         fun ch(s: Int) = (((a shr s) and 0xFF) * (1 - t) + ((b shr s) and 0xFF) * t).toInt()
         return (0xFF shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
     }
-    private fun dist(a: Int, b: Int): Float {
+    internal fun dist(a: Int, b: Int): Float {
         val dr = AColor.red(a) - AColor.red(b); val dg = AColor.green(a) - AColor.green(b); val db = AColor.blue(a) - AColor.blue(b)
         return sqrt((dr * dr + dg * dg + db * db).toFloat())
     }

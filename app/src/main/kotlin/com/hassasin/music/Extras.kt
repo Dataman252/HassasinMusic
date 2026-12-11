@@ -130,6 +130,9 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.19.7" to listOf(
+            "3D layers editor: Text only for the lasso. Draw a loop around a title and just the letters are picked, whatever the font: fill, outline, shadow and 3D sides included, background left behind, specks removed. When words are read inside the loop it starts on Text only; switch between Text only, Object and Exactly my loop before keeping the cut",
+        ),
         "0.19.6" to listOf(
             "3D layers: no two layers share a pixel any more. A new cut, or anything you add or brush into a layer, is taken out of the other layers, so a cut never shows twice when the cover tilts. Undo puts it all back in one step, and layers saved before this are cleaned up (the front layer keeps the overlap)",
         ),

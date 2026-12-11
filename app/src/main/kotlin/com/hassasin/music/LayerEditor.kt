@@ -4,6 +4,10 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Log
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.horizontalScroll
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.devanagari.DevanagariTextRecognizerOptions
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
@@ -252,6 +256,118 @@ object CoverEdits {
         return CoverLayers.refine(px, m, N, N)
     }
 
+    /** What [textSnap] found: the letters, and whether the text reader saw real words inside the loop. */
+    class TextCut(val mask: FloatArray, val readWords: Boolean)
+
+    /**
+     * Text only, whatever the font: the loop's own edge is the background (you draw around the words), so its colours
+     * are learnt from a thin ring just inside the loop; everything inside that clearly differs from them is lettering
+     * (fill, outline, shadow, 3D sides all count), with a soft edge where letter meets background. When the text reader
+     * finds words in the loop, only what lies on or near them is kept, so stray marks drop out. Specks are removed.
+     */
+    fun textSnap(px: IntArray, loop: List<Offset>): TextCut? {
+        val poly = rasterize(loop)
+        var l = N; var t = N; var r = -1; var b = -1; var area = 0
+        for (i in poly.indices) if (poly[i] > 0.5f) { area++; val x = i % N; val y = i / N; l = min(l, x); t = min(t, y); r = max(r, x); b = max(b, y) }
+        if (area < 80) return null
+        // 1. Background colours from the ring just inside the loop.
+        val near = CoverLayers.box(poly, N, N, 5)
+        val ring = ArrayList<Int>()
+        for (y in t..b) for (x in l..r) { val i = y * N + x; if (poly[i] > 0.5f && near[i] < 0.985f) ring += px[i] }
+        if (ring.size < 20) return null
+        val stride = max(1, ring.size / 3000)
+        val ground = CoverLayers.palette(ring.filterIndexed { i, _ -> i % stride == 0 }, 4)
+        // 2. How far each pixel is from the nearest background colour.
+        val d = FloatArray(N * N)
+        val hist = IntArray(256)
+        for (y in t..b) for (x in l..r) {
+            val i = y * N + x
+            if (poly[i] <= 0.5f) continue
+            val v = ground.minOf { g -> CoverLayers.dist(px[i], g) }
+            d[i] = v; hist[min(255, (v / 1.74f).toInt())]++
+        }
+        // 3. Otsu: the split between "background" and "letters" that best separates the two.
+        val total = hist.sum(); var sumAll = 0.0; for (k in 0..255) sumAll += k * hist[k].toDouble()
+        var wB = 0; var sumB = 0.0; var best = -1.0; var cut = 0
+        for (k in 0..255) {
+            wB += hist[k]; if (wB == 0) continue
+            val wF = total - wB; if (wF == 0) break
+            sumB += k * hist[k].toDouble()
+            val mB = sumB / wB; val mF = (sumAll - sumB) / wF
+            val between = wB.toDouble() * wF * (mB - mF) * (mB - mF)
+            if (between > best) { best = between; cut = k }
+        }
+        val th = cut * 1.74f
+        if (th < 22f) return null   // letters barely differ from what is behind them
+        val m = FloatArray(N * N)
+        for (y in t..b) for (x in l..r) {
+            val i = y * N + x
+            if (poly[i] <= 0.5f) continue
+            val a = ((d[i] - (th - 10f)) / 20f).coerceIn(0f, 1f)
+            m[i] = a * a * (3 - 2 * a)
+        }
+        // 4. Keep what is on or near the words the text reader finds (if it finds any).
+        val words = readBoxes(px, l, t, r, b)
+        var read = false
+        if (words.isNotEmpty()) {
+            val keep = FloatArray(N * N)
+            for (w in words) {
+                val g = (w.height() * 0.3f).toInt() + 2
+                for (y in max(0, w.top - g)..min(N - 1, w.bottom + g)) for (x in max(0, w.left - g)..min(N - 1, w.right + g)) keep[y * N + x] = 1f
+            }
+            val all = m.sum(); val inWords = m.indices.sumOf { (m[it] * keep[it]).toDouble() }
+            if (all > 0 && inWords / all > 0.4) { read = true; for (i in m.indices) m[i] *= keep[i] }
+        }
+        // 5. Drop specks: pieces far smaller than the letters.
+        val seen = BooleanArray(N * N); val q = IntArray(N * N)
+        val pieces = ArrayList<IntArray>()
+        for (s0 in m.indices) {
+            if (seen[s0] || m[s0] <= 0.5f) continue
+            var head = 0; var tail = 0; q[tail++] = s0; seen[s0] = true
+            while (head < tail) {
+                val i = q[head++]; val x = i % N; val y = i / N
+                for (dy in -1..1) for (dx in -1..1) {
+                    val xx = x + dx; val yy = y + dy
+                    if (xx !in 0 until N || yy !in 0 until N) continue
+                    val j = yy * N + xx
+                    if (!seen[j] && m[j] > 0.5f) { seen[j] = true; q[tail++] = j }
+                }
+            }
+            pieces += q.copyOf(tail)
+        }
+        if (pieces.isEmpty()) return null
+        val biggest = pieces.maxOf { it.size }
+        val small = max(6, biggest / 60)
+        for (pc in pieces) if (pc.size < small) for (i in pc) {
+            // Clear the piece and its soft rim.
+            val x = i % N; val y = i / N
+            for (dy in -1..1) for (dx in -1..1) { val xx = x + dx; val yy = y + dy; if (xx in 0 until N && yy in 0 until N) m[yy * N + xx] = 0f }
+        }
+        return TextCut(m, read)
+    }
+
+    /** Word boxes the text readers (Latin and Devanagari) find in an area of the cover, enlarged first so small type is read. */
+    private fun readBoxes(px: IntArray, l: Int, t: Int, r: Int, b: Int): List<android.graphics.Rect> {
+        val cw = r - l + 1; val ch = b - t + 1
+        if (cw < 8 || ch < 8) return emptyList()
+        val k = (720f / max(cw, ch)).coerceIn(1f, 4f)
+        val crop = Bitmap.createBitmap(IntArray(cw * ch) { i -> px[(t + i / cw) * N + l + i % cw] }, cw, ch, Bitmap.Config.ARGB_8888)
+        val big = Bitmap.createScaledBitmap(crop, (cw * k).toInt(), (ch * k).toInt(), true)
+        val out = ArrayList<android.graphics.Rect>()
+        for (opts in listOf<Any>(TextRecognizerOptions.DEFAULT_OPTIONS, DevanagariTextRecognizerOptions.Builder().build())) runCatching {
+            val rec = when (opts) { is TextRecognizerOptions -> TextRecognition.getClient(opts); else -> TextRecognition.getClient(opts as DevanagariTextRecognizerOptions) }
+            val res = Tasks.await(rec.process(InputImage.fromBitmap(big, 0)), 20, TimeUnit.SECONDS)
+            rec.close()
+            for (bl in res.textBlocks) for (ln in bl.lines) {
+                if (ln.text.count { it.isLetterOrDigit() } < 1 || ln.confidence < 0.4f) continue
+                for (e in ln.elements) e.boundingBox?.let { bb ->
+                    out += android.graphics.Rect(l + (bb.left / k).toInt(), t + (bb.top / k).toInt(), l + (bb.right / k).toInt(), t + (bb.bottom / k).toInt())
+                }
+            }
+        }.onFailure { Log.w(TAG, "read: ${it.message}") }
+        return out
+    }
+
     fun rasterize(loop: List<Offset>): FloatArray {
         val bm = Bitmap.createBitmap(N, N, Bitmap.Config.ALPHA_8)
         val c = android.graphics.Canvas(bm)
@@ -317,8 +433,7 @@ fun LayerEditorScreen(nav: Nav) {
     var dirty by remember { mutableStateOf(false) }
     // A fresh cut waiting for a choice: the edge-snapped one and the plain loop.
     var pending by remember { mutableStateOf<FloatArray?>(null) }
-    var pendingSmart by remember { mutableStateOf<FloatArray?>(null) }
-    var pendingLoop by remember { mutableStateOf<FloatArray?>(null) }
+    var choices by remember { mutableStateOf<List<Pair<String, FloatArray>>>(emptyList()) }   // ways to read the same loop
     val pendUndo = remember { ArrayDeque<FloatArray>() }   // brush strokes on the cut, before it is kept
     val thumbs = remember { mutableStateMapOf<EditLayer, ImageBitmap>() }
     val undo = remember { ArrayDeque<Step>() }
@@ -424,7 +539,7 @@ fun LayerEditorScreen(nav: Nav) {
 
     fun afterHistory() { if (picked !in layers) picked = layers.lastOrNull(); paintOverlay(); dirty = true; if (previewOn) refreshPreview() }
 
-    fun dropPending() { pendUndo.clear(); pending = null; pendingSmart = null; pendingLoop = null; paintOverlay() }
+    fun dropPending() { pendUndo.clear(); pending = null; choices = emptyList(); paintOverlay() }
 
     /** The layer just cut or painted owns its pixels: they come out of every other layer. Returns the undo steps. */
     fun claim(owner: EditLayer, x0: Int = 0, y0: Int = 0, x1: Int = n - 1, y1: Int = n - 1): List<Step> {
@@ -463,16 +578,17 @@ fun LayerEditorScreen(nav: Nav) {
         if (previewOn) refreshPreview()
     }
 
-    /** Works out a cut off the main thread and shows it for checking (smart version first, plain loop as the other choice). */
-    fun offerCut(msg: String, make: () -> Pair<FloatArray?, FloatArray?>) {
+    /** Works out a cut off the main thread and shows it for checking; [make] gives the ways to read it, best first. */
+    fun offerCut(msg: String, make: () -> List<Pair<String, FloatArray?>>) {
         busy = msg
         scope.launch {
-            val (sm, raw) = withContext(Dispatchers.Default) { make() }
-            val smartOk = sm != null && sm.count { it > 0.5f } > 30
+            val opts = withContext(Dispatchers.Default) { make() }
+                .mapNotNull { (k, m) -> if (m != null && m.count { it > 0.5f } > 30) k to m else null }
             pendUndo.clear()
-            pendingSmart = if (smartOk) sm else null; pendingLoop = raw
-            pending = if (smartOk) sm else raw
-            paintOverlay(); busy = null; Haptics.tick()
+            choices = opts
+            pending = opts.firstOrNull()?.second
+            paintOverlay(); busy = null
+            if (pending != null) Haptics.tick() else busy = null
         }
     }
 
@@ -542,7 +658,7 @@ fun LayerEditorScreen(nav: Nav) {
                                     if (tool == "magic") {
                                         val p = px ?: return@detectTapGestures
                                         val tl = tolerance
-                                        offerCut("Selecting…") { CoverEdits.magic(p, x, y, tl) to null }
+                                        offerCut("Selecting…") { listOf("Selection" to CoverEdits.magic(p, x, y, tl)) }
                                     } else layers.lastOrNull { it.mask[y * n + x] > 0.5f }?.let { pick(it) }
                                 }
                             }
@@ -566,7 +682,14 @@ fun LayerEditorScreen(nav: Nav) {
                                         val p = px
                                         if (tool == "lasso" && loop.size > 8 && p != null) {
                                             val pts = loop.map(::img); loop = emptyList()
-                                            offerCut("Finding its edges…") { CoverEdits.snap(p, pts) to CoverEdits.rasterize(pts) }
+                                            offerCut("Finding its edges…") {
+                                                val text = CoverEdits.textSnap(p, pts)
+                                                val obj = "Object" to CoverEdits.snap(p, pts)
+                                                val txt = "Text only" to text?.mask
+                                                val raw = "Exactly my loop" to CoverEdits.rasterize(pts)
+                                                // Words read inside the loop: text first; otherwise the object.
+                                                if (text?.readWords == true) listOf(txt, obj, raw) else listOf(obj, txt, raw)
+                                            }
                                         } else if (tool != "lasso" && pending != null) {
                                             // Fine-tuning the cut before it is kept.
                                             val pm = pending; val before = strokeBefore
@@ -754,9 +877,8 @@ fun LayerEditorScreen(nav: Nav) {
                     ) {
                         Text("Your cut", style = display(15.sp, FontWeight.Medium))
                         Text("Check the outline on the cover. Fine-tune it with Brush and Erase, then choose where it goes.", style = body(12.sp, color = C.TextMid), modifier = Modifier.padding(top = 2.dp, bottom = 10.dp))
-                        if (pendingSmart != null && pendingLoop != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            pendingSmart?.let { sm -> Chip("Snapped to edges", pend === sm) { pending = sm; paintOverlay() } }
-                            pendingLoop?.let { lp -> Chip("Exactly my loop", pend === lp) { pending = lp; paintOverlay() } }
+                        if (choices.size > 1) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            choices.forEach { (label, m) -> Chip(label, pend === m) { pending = m; pendUndo.clear(); paintOverlay() } }
                         }
                         Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
