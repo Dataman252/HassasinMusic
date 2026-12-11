@@ -81,6 +81,7 @@ fun CreditsScreen(nav: Nav) {
                     Spacer(Modifier.height(10.dp))
                     Text("Made by Hassasin", style = body(15.sp, FontWeight.Bold, C.AmberText))
                     Text("github.com/Dataman252/HassasinMusic", style = mono(11.sp, color = C.TextMid))
+                    Text("HRTF head measurements: MIT Media Lab KEMAR, Bill Gardner and Keith Martin (1994)", style = body(11.sp, color = C.TextLow))
                     Spacer(Modifier.height(14.dp))
                     val ctx = androidx.compose.ui.platform.LocalContext.current
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

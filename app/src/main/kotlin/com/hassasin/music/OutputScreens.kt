@@ -103,6 +103,7 @@ fun OutputScreen(nav: Nav, sheet: Boolean = false) {
             item {
                 Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     OutputChainCard()
+                    SystemEffectsCard()
                     Text("OUTPUT", style = eyebrow())
                     Outputs.shown().filter { !it.more }.forEach { m -> OutputChoice(m, s.output == m.key) { Playback.setOutput(m.key) } }
                     var more by remember { mutableStateOf(Outputs.of(s.output).more) }
@@ -373,8 +374,8 @@ private data class SettingsSection(val key: String, val title: String, val about
 
 /** Settings in 3 groups, each setting in one place only. */
 private val SECTIONS = listOf(
-    SettingsSection("audio", "Sound quality", "Output, Hi-Res Direct, test my setup", I.HiRes, listOf("Sound quality", "Audiophile", "Output", "Hi-Res Direct", "USB DAC", "Bit-perfect", "Purity", "Pure mode", "Test my setup", "Best sound setup", "DAC test", "Direct Volume Control", "DVC", "Volume", "App resampler", "Resampling", "Upsampling", "Rates", "Resampler filter", "Minimum phase", "Dither", "Bit depth", "Headroom", "Limiter", "DSD", "Output chain", "Battery", "Test tones", "Left and right", "Polarity", "Frequency sweep", "Noise floor"), "SOUND"),
-    SettingsSection("fx", "Equalizer & effects", "EQ, bass, earphone tuning, effects", I.Eq, listOf("Equalizer", "EQ", "Bass", "Tone", "Tuning", "Effects", "Earphones", "AutoEQ", "Earphone correction"), "SOUND", Route.Sound(0)),
+    SettingsSection("audio", "Sound quality", "Output, Hi-Res Direct, test my setup", I.HiRes, listOf("Sound quality", "Audiophile", "Output", "Hi-Res Direct", "USB DAC", "Bit-perfect", "Purity", "Pure mode", "Test my setup", "Best sound setup", "DAC test", "Direct Volume Control", "DVC", "Volume", "App resampler", "Resampling", "Upsampling", "Rates", "Resampler filter", "Minimum phase", "Dither", "Bit depth", "Headroom", "Limiter", "DSD", "Output chain", "Battery", "Test tones", "Left and right", "Polarity", "Frequency sweep", "Noise floor", "Dolby", "Dolby Atmos", "DTS", "Spatial audio", "Phone sound effects", "Mixer"), "SOUND"),
+    SettingsSection("fx", "Equalizer & effects", "EQ, bass, earphone tuning, effects", I.Eq, listOf("Equalizer", "EQ", "Bass", "Tone", "Tuning", "Effects", "Earphones", "AutoEQ", "Earphone correction", "HRTF", "Crossfeed", "Speakers in headphones", "3D sound", "Convolver"), "SOUND", Route.Sound(0)),
     SettingsSection("playback", "Playback", "Gapless, crossfade, ReplayGain", I.Play, listOf("Crossfade", "Gapless", "ReplayGain", "Loudness", "Two-finger volume", "Volume twist", "Volume knob", "Resume with headphones", "Shortest song"), "SOUND"),
     SettingsSection("library", "Library", "Music folders, tab order, refresh", I.Folder, listOf("Library tabs", "Arrange tabs", "Tab order", "Music folders", "Hidden folders", "Read the library again", "Refresh", "Playlists"), "LIBRARY & LOOK"),
     SettingsSection("look", "Look", "Theme, visualizer, seek bar, cover", I.Image, listOf("Look", "Glow", "Soft", "Flow", "Theme", "Visualizer", "Seek bar", "Cover on song change", "Cover animation", "Cover sharpness", "Haptic strength", "Haptic feel", "Vibration", "Vibration intensity", "Haptics", "Beat vibration", "Bass vibration", "Beat sync", "3D tilt", "Parallax", "Depth", "Tilt", "Layers that move", "Subject", "Text layer"), "LIBRARY & LOOK"),

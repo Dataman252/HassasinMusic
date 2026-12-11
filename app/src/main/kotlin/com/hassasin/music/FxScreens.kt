@@ -181,6 +181,16 @@ fun EffectsTab() {
             }
         }
         item {
+            FxCard("HRTF", "Speakers in your headphones: the music sits in front of you instead of inside your head", f.hrtfOn, { on -> set { it.copy(hrtfOn = on) } }) {
+                Text("Speaker angle", style = body(12.sp, color = C.TextMid))
+                ModeChips(Hrtf.ANGLES.map { "$it" to "$it°" }, "${f.hrtfAngle}") { k -> set { it.copy(hrtfAngle = k.toInt()) } }
+                Text("Room", style = body(12.sp, color = C.TextMid))
+                ModeChips(listOf("none" to "None", "studio" to "Small studio"), f.hrtfRoom) { k -> set { it.copy(hrtfRoom = k) } }
+                ParamSlider("Strength", f.hrtfMix, 0.0..1.0, 0.05, { "${(it * 100).roundToInt()} %" }) { v -> set { it.copy(hrtfMix = v) } }
+                Text("For headphones and earphones. Wider angles sound more spacious; 30° is like studio monitors. Head measurements: MIT Media Lab KEMAR (Gardner and Martin, 1994).", style = body(11.sp, color = C.TextLow))
+            }
+        }
+        item {
             FxCard("Bass", "Fuller low end, three characters", f.bassOn, { on -> set { it.copy(bassOn = on) } }) {
                 ModeChips(listOf("natural" to "Natural", "pure" to "Pure bass", "sub" to "Subwoofer"), f.bassMode) { k -> set { it.copy(bassMode = k) } }
                 ParamSlider("Frequency", f.bassFreq, 30.0..150.0, 5.0, { "${it.roundToInt()} Hz" }) { v -> set { it.copy(bassFreq = v) } }

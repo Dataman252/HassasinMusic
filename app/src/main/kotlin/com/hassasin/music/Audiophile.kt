@@ -219,6 +219,7 @@ fun QualitySetupScreen(nav: Nav) {
                 0 -> {
                     item { Text("What are you listening with?", style = display(20.sp)) }
                     item { Text("The app checks what this phone can do and sets itself up for the cleanest sound on it.", style = body(13.sp, color = C.TextMid)) }
+                    item { SystemEffectsCard() }
                     listOf(
                         Triple("usb", "USB DAC", "A DAC or dongle in the USB-C port"),
                         Triple("wired", "Wired earphones", "In the phone's 3.5 mm jack (or a simple adapter)"),

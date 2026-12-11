@@ -53,9 +53,11 @@ data class FxSettings(
     val compReleaseMs: Double = 120.0, val compKneeDb: Double = 6.0, val compMakeupDb: Double = 0.0, val compAutoMakeup: Boolean = true,
     // Master
     val masterGainDb: Double = 0.0, val limiterCeilDb: Double = -0.3,
+    // HRTF: speakers in your headphones (angle 30/45/60, how much of it, room "none"/"studio").
+    val hrtfOn: Boolean = false, val hrtfAngle: Int = 30, val hrtfMix: Double = 1.0, val hrtfRoom: String = "none",
 ) {
     fun anyOn() = agcOn || (convOn && convFile.isNotBlank()) || bassOn || clarityOn || spectrumOn || tubeOn || analogOn || dynOn ||
-        fieldOn || diffOn || vheOn || reverbOn || cureOn || compOn || abs(masterGainDb) > 0.01
+        fieldOn || diffOn || vheOn || reverbOn || cureOn || compOn || hrtfOn || abs(masterGainDb) > 0.01
 }
 
 /** HiBy MSEB-style tuning: eight plain-language sliders, each −5..+5. */
@@ -163,6 +165,12 @@ class FxChain(private val s: FxSettings, private val rate: Int) {
         it.mix = s.convMix.toFloat().coerceIn(0f, 1f); it.gain = dbToGain(s.convGainDb).toFloat()
     } else null
     private val convOut = FloatArray(2)
+
+    // HRTF
+    private val hrtf: Convolver? = if (s.hrtfOn) Hrtf.impulse(s.hrtfAngle, s.hrtfRoom)?.let { Convolver(it, rate) }?.also {
+        it.mix = s.hrtfMix.toFloat().coerceIn(0f, 1f)
+    } else null
+    private val hrtfOut = FloatArray(2)
 
     // Bass
     private val bassLp = lp(s.bassFreq.coerceIn(20.0, 200.0))
@@ -300,6 +308,9 @@ class FxChain(private val s: FxSettings, private val rate: Int) {
             val xr = cureLp.process(l, 1) * feed
             l = (l + xl) / (1 + feed * 0.6); r = (r + xr) / (1 + feed * 0.6)
         }
+
+        // HRTF last before the dynamics, so the speakers it places carry every other effect.
+        hrtf?.let { it.process(l.toFloat(), r.toFloat(), hrtfOut); l = hrtfOut[0].toDouble(); r = hrtfOut[1].toDouble() }
 
         if (s.compOn) {
             val peak = max(abs(l), abs(r)).coerceAtLeast(1e-9)

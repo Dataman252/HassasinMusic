@@ -1,0 +1,5 @@
+HRTF measurements: MIT Media Lab KEMAR set (diffuse-field equalized), elevation 0, azimuths 30/45/60.
+Bill Gardner and Keith Martin, "HRTF Measurements of a KEMAR Dummy-Head Microphone",
+MIT Media Lab Perceptual Computing Technical Report #280, 1994.
+Copyright 1994 MIT Media Laboratory. Provided free with no restrictions on use, provided the authors are cited.
+Stored as raw 16-bit little-endian stereo PCM, 44.1 kHz, 128 frames (left ear, right ear) for a source on the right.
