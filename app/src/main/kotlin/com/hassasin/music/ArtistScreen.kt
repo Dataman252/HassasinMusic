@@ -262,33 +262,28 @@ fun ArtistGrid(nav: Nav, lib: LibraryData) {
         Abc.sort(byArtist.map { (name, ts) -> Triple(name, ts.size, ts.first().albumKey) }, { it.first }).sortedByDescending { it.second }
     }
     val albums = remember(lib.albums) { lib.albums.associateBy { it.key } }
-    val state = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
-    Box(Modifier.fillMaxSize()) {
-        androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
-            androidx.compose.foundation.lazy.grid.GridCells.Fixed(AppState.settings.collectAsState().value.artistCols.coerceIn(1, 4)), state = state,
-            contentPadding = PaddingValues(start = 16.dp, end = 22.dp, top = 4.dp, bottom = 24.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(18.dp),
-        ) {
-            gridItems(groups, key = { it.first }) { (name, n, albumKey) ->
-                ArtistCard(name, n, albums[albumKey]) { nav.go(Route.Tracks(name, "artist", name)) }
-            }
-        }
-        GridScrollBar(state)
-    }
+    // Pinch: lists, then photos 4, 3, 2 or 1 across (Poweramp's sizes).
+    ZoomPane(
+        "artists", groups.size, { groups[it].first },
+        { i ->
+            val (name, n, albumKey) = groups[i]
+            ZItem("r$name", name, "$n song${if (n == 1) "" else "s"}", "", onClick = { nav.go(Route.Tracks(name, "artist", name)) }, pic = { m, s, c -> ArtistPic(name, albums[albumKey], s, c, m) })
+        },
+        pad = PaddingValues(top = 4.dp, bottom = 24.dp),
+    )
 }
 
+/** The artist's photo, or their album cover softened with initials. */
 @Composable
-private fun ArtistCard(name: String, songs: Int, album: Album?, onClick: () -> Unit) {
+internal fun ArtistPic(name: String, album: Album?, size: androidx.compose.ui.unit.Dp, corner: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier) {
     val photo by androidx.compose.runtime.produceState(ArtistPhoto.cached(name), name) { if (value == null) value = ArtistPhoto.get(name) }
     val cover by androidx.compose.runtime.produceState(album?.let { ArtRepo.cachedBitmap(it) }, album?.key, photo == null) {
         if (value == null && photo == null && album != null) value = ArtRepo.bitmap(album, 300)
     }
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
+    val r = corner
+    run {
         Box(
-            Modifier.fillMaxWidth().aspectRatio(1f).shadow(10.dp, RoundedCornerShape(18.dp)).clip(RoundedCornerShape(18.dp))
+            modifier.size(size).shadow(10.dp, RoundedCornerShape(r)).clip(RoundedCornerShape(r))
                 .background(Brush.linearGradient(listOf(Color(0xFF2A2350), Color(0xFF101226)))),
             contentAlignment = Alignment.Center,
         ) {
@@ -298,16 +293,13 @@ private fun ArtistCard(name: String, songs: Int, album: Album?, onClick: () -> U
                 // No photo yet: their album cover, softened so it reads as a stand-in.
                 c != null -> {
                     Image(c.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 0.55f })
-                    Text(initials(name), style = display(26.sp))
+                    Text(initials(name), style = display(if (size < 70.dp) 13.sp else if (size < 140.dp) 20.sp else 26.sp))
                 }
-                else -> Text(initials(name), style = display(26.sp, color = C.AmberText))
+                else -> Text(initials(name), style = display(if (size < 70.dp) 13.sp else if (size < 140.dp) 20.sp else 26.sp, color = C.AmberText))
             }
             // A glassy sheen, like the album covers.
             Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color.White.copy(alpha = 0.14f), Color.Transparent), end = androidx.compose.ui.geometry.Offset(200f, 200f))))
         }
-        Spacer(Modifier.height(8.dp))
-        Text(name, style = body(13.sp, FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp))
-        Text("$songs song${if (songs == 1) "" else "s"}", style = body(11.sp, color = C.TextMid))
     }
 }
 

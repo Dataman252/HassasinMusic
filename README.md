@@ -51,7 +51,7 @@
 - Missing or wrong covers are found automatically (MusicBrainz / Cover Art Archive, Apple's catalogue), with sure matches only.
 
 ### Library
-- **Pinch to resize:** two fingers apart for bigger rows and covers, together for smaller. Songs go Compact, Normal or Large; Albums and Artists show 1 to 4 covers across.
+- **Pinch to resize, like Poweramp:** one size per pinch, from two columns of titles through small, medium and large covers to grids of 4, 3, 2 and 1 across. The list morphs under your fingers as you pinch. Albums and Artists keep their own sizes.
 - Tabs you can arrange: All songs, Recently played, Most played, Hi-Res, Albums, Artists, Genres, Folders, Recently added and Top rated.
 - Artist pages with the artist's photo, albums and every song.
 - Folders by storage (internal, SD card, USB drive) with the real folder tree.

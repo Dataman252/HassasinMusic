@@ -34,11 +34,11 @@ data class AppSettings(
     val accentCustom: Int = 0xFF2FD4A0.toInt(),
     /** Colours picked before, newest first (shown as swatches). */
     val accentRecent: List<Int> = emptyList(),
-    /** Song rows in the library: 0 Compact, 1 Normal, 2 Large (pinch or Sort › Size). */
-    val songSize: Int = 1,
-    /** Album covers across (1-4) and artist photos across (1-4); pinch to change. */
-    val albumCols: Int = 2,
-    val artistCols: Int = 3,
+    /** Library sizes, pinch to change (LibSize, Poweramp's ladder). Songs 0-10, default 5 = medium cover. */
+    val songZoom: Int = 5,
+    /** Albums and Artists 0-9: lists, then grids 4/3/2/1 across. Defaults 8 = 2 across, 7 = 3 across. */
+    val albumZoom: Int = 8,
+    val artistZoom: Int = 7,
     /** Flow became the default look (0.14.7): set once for people updating from before. */
     val flowDefault: Boolean = true,
     /** Seek bar style behind the play controls: wave, mirror, line, capsule, ring, dots, squiggle. */

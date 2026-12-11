@@ -130,6 +130,13 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.24.0" to listOf(
+            "Pinch to resize now works like Poweramp: one size per pinch, through 11 sizes for songs. Two columns of titles, titles only, roomy titles, title + artist, small, medium and large covers, then grids of 4, 3, 2 and 1 across. Albums and Artists get the same sizes without the two columns",
+            "The list changes shape under your fingers while you pinch: every cover and title travels to its new place. Let go past a third of the way and it glides on to the new size; let go earlier and it glides back. You feel a click where letting go keeps the new size",
+            "Medium cover is the new default size for songs. Song rows show time, format and plays",
+            "The − / + steps in Settings › Library and Smaller / Bigger in the Sort menu walk the same sizes, with the same animation",
+            "Fixed: lifting your fingers after a pinch could play the song under them",
+        ),
         "0.23.0" to listOf(
             "Your own accent colour: Settings › Look › Accent › Custom. A colour wheel, brightness, quick swatches with your recent colours, a hex code, or From cover to take the playing song's colour. Text shades are worked out so they stay readable",
             "Pinch the library to resize it: two fingers apart for bigger, together for smaller. Songs snap between Compact, Normal and Large; Albums and Artists show 1 to 4 covers across. Each list keeps its own size",

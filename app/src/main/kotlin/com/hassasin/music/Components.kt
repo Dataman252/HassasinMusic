@@ -358,14 +358,12 @@ data class MenuAction(val label: String, val action: () -> Unit)
 fun TrackRow(t: Track, playing: Boolean, onClick: () -> Unit, actions: List<MenuAction>, showArt: Boolean = true, number: Int? = null, selectable: Boolean = true) {
     var menu by remember { mutableStateOf(false) }
     val picked = t.id in Select.ids
-    // Compact, Normal or Large (pinch the library).
-    val sz = AppState.settings.collectAsState().value.songSize
     Row(
         Modifier.fillMaxWidth()
             .then(if (playing) Modifier.padding(horizontal = 10.dp).recessed(RoundedCornerShape(18.dp)) else Modifier)
             .then(if (picked) Modifier.background(C.Amber.copy(alpha = 0.10f)) else Modifier)
             .then(if (selectable) Modifier.combinedClickable(onClick = { if (Select.active) Select.toggle(t) else onClick() }, onLongClick = { Select.toggle(t) }) else Modifier.clickable(onClick = onClick))
-            .padding(start = if (playing) 10.dp else 20.dp, end = 4.dp, top = LibSize.pad(sz), bottom = LibSize.pad(sz)),
+            .padding(start = if (playing) 10.dp else 20.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (selectable && Select.active) {
@@ -373,19 +371,19 @@ fun TrackRow(t: Track, playing: Boolean, onClick: () -> Unit, actions: List<Menu
                 if (picked) Text("✓", style = body(14.sp, FontWeight.Bold, Color.Black))
             }
         }
-        if (showArt) ArtBox(albumOf(t), LibSize.art(sz), LibSize.corner(sz))
+        if (showArt) ArtBox(albumOf(t), 58.dp, 12.dp)
         else Box(Modifier.width(32.dp), contentAlignment = Alignment.CenterStart) {
             Text(number?.toString() ?: "", style = mono(12.sp, color = if (playing) C.Amber else C.TextLow))
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(t.title, style = body(LibSize.title(sz), FontWeight.SemiBold, if (playing) C.Amber else C.TextHi), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (sz > 0) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(t.title, style = body(15.sp, FontWeight.SemiBold, if (playing) C.Amber else C.TextHi), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 if (t.hiRes) {
                     Text("HI-RES", style = mono(9.sp, FontWeight.Bold, C.AmberText), modifier = Modifier.background(C.Amber.copy(alpha = 0.12f), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp))
                     Spacer(Modifier.width(6.dp))
                 }
-                Text(listOf(t.artist, fmtTime(t.durationMs)).filter { it.isNotBlank() }.joinToString(" · "), style = body(LibSize.sub(sz), color = C.TextMid), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(listOf(t.artist, fmtTime(t.durationMs)).filter { it.isNotBlank() }.joinToString(" · "), style = body(12.sp, color = C.TextMid), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         // How many times it was played (30 s or more each).

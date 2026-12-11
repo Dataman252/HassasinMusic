@@ -628,12 +628,9 @@ fun SettingsPageScreen(nav: Nav, key: String) {
                         Column(Modifier.fillMaxWidth().raised().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text("Library sizes", style = body(14.sp, FontWeight.Bold))
                             Text("Or pinch the library: two fingers apart for bigger, together for smaller.", style = body(12.sp, color = C.TextMid))
-                            Text("Song rows", style = body(13.sp, FontWeight.SemiBold))
-                            Segmented(LibSize.SONG_SIZES.map { it.second }, s.songSize.coerceIn(0, 2)) { i -> AppState.update { it.copy(songSize = i) } }
-                            Text("Albums across", style = body(13.sp, FontWeight.SemiBold))
-                            Segmented(listOf("1", "2", "3", "4"), s.albumCols.coerceIn(1, 4) - 1) { i -> AppState.update { it.copy(albumCols = i + 1) } }
-                            Text("Artists across", style = body(13.sp, FontWeight.SemiBold))
-                            Segmented(listOf("1", "2", "3", "4"), s.artistCols.coerceIn(1, 4) - 1) { i -> AppState.update { it.copy(artistCols = i + 1) } }
+                            SizeStepper("Songs", "songs", s)
+                            SizeStepper("Albums", "albums", s)
+                            SizeStepper("Artists", "artists", s)
                         }
                     }
                     item { SettingRow("Music folders", if (s.musicFolders.isEmpty()) "Playing from every folder" else "Playing from ${s.musicFolders.size} chosen folder${if (s.musicFolders.size == 1) "" else "s"}", onClick = { nav.go(Route.Folders) }) { RoundButton(I.Folder, "Music folders", { nav.go(Route.Folders) }, 40.dp) } }

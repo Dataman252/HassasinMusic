@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -173,21 +174,31 @@ fun AlbumCard(a: Album, size: androidx.compose.ui.unit.Dp, onClick: () -> Unit) 
     }
 }
 
-/** Every album as a cover, A→Z, with the fast-scroll bar. */
+/** Every album A→Z; pinch for lists or covers 4, 3, 2 or 1 across. */
 @Composable
 fun AlbumGrid(nav: Nav, lib: LibraryData, pad: PaddingValues) {
-    val state = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
-    // Covers across: 1-4 (pinch to change).
-    val cols = AppState.settings.collectAsState().value.albumCols.coerceIn(1, 4)
-    val gap = if (cols >= 4) 10.dp else 16.dp
-    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
-        val card = (maxWidth - 40.dp - gap * (cols - 1)) / cols
-        LazyVerticalGrid(
-            GridCells.Fixed(cols), state = state, contentPadding = pad,
-            horizontalArrangement = Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(18.dp),
-        ) { items(lib.albums, key = { it.key }) { a -> AlbumCard(a, card) { nav.go(Route.AlbumDetail(a.key)) } } }
-        GridScrollBar(state) { i -> lib.albums.getOrNull(i)?.title?.let(::letterOf) }
-    }
+    val albums = lib.albums
+    ZoomPane(
+        "albums", albums.size, { albums[it].key },
+        { i -> val a = albums[i]; ZItem("a${a.key}", a.title, a.artist, albumMeta(a), a.hiRes, onClick = { nav.go(Route.AlbumDetail(a.key)) }, pic = { m, s, c -> ArtBox(a, s, c, m) }) },
+        letter = { i -> albums.getOrNull(i)?.title?.let(::letterOf) },
+        pad = PaddingValues(top = pad.calculateTopPadding(), bottom = pad.calculateBottomPadding()),
+    )
+}
+
+/** A list that starts where the same tab was last scrolled to (changing size keeps your place). */
+@Composable
+internal fun rememberAnchoredList(kind: String): androidx.compose.foundation.lazy.LazyListState {
+    val s = androidx.compose.foundation.lazy.rememberLazyListState(LibSize.anchor[kind] ?: 0)
+    LaunchedEffect(s) { androidx.compose.runtime.snapshotFlow { s.firstVisibleItemIndex }.collect { LibSize.anchor[kind] = it } }
+    return s
+}
+
+@Composable
+internal fun rememberAnchoredGrid(kind: String): androidx.compose.foundation.lazy.grid.LazyGridState {
+    val s = androidx.compose.foundation.lazy.grid.rememberLazyGridState(LibSize.anchor[kind] ?: 0)
+    LaunchedEffect(s) { androidx.compose.runtime.snapshotFlow { s.firstVisibleItemIndex }.collect { LibSize.anchor[kind] = it } }
+    return s
 }
 
 @Composable
@@ -325,22 +336,18 @@ internal fun SortChip() {
                     onClick = { open = false; AppState.update { it.copy(songSortDesc = desc) } },
                 )
             }
-            // Size without pinching (one hand, screen readers).
+            // Size without pinching (one hand, screen readers). The menu stays open to step again.
             androidx.compose.material3.HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
-            LibSize.SONG_SIZES.forEach { (k, label) ->
-                val on = set.songSize.toString() == k
-                androidx.compose.material3.DropdownMenuItem(
-                    text = { Text(if (on) "✓  Size: $label" else "    Size: $label", style = body(14.sp, if (on) FontWeight.Bold else FontWeight.Normal, if (on) C.AmberText else C.TextHi)) },
-                    onClick = { open = false; AppState.update { it.copy(songSize = k.toInt()) } },
-                )
-            }
+            Text("Size: ${LibSize.SONG[LibSize.level("songs", set)].name}", style = body(12.sp, FontWeight.Bold, C.AmberText), modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+            androidx.compose.material3.DropdownMenuItem(text = { Text("−  Smaller", style = body(14.sp)) }, onClick = { LibSize.step("songs", -1) })
+            androidx.compose.material3.DropdownMenuItem(text = { Text("+  Bigger", style = body(14.sp)) }, onClick = { LibSize.step("songs", +1) })
         }
     }
 }
 
 @Composable
-internal fun PlayShuffleRow(tracks: List<Track>) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+internal fun PlayShuffleRow(tracks: List<Track>, inset: androidx.compose.ui.unit.Dp = 20.dp) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = inset), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         val shape = RoundedCornerShape(24.dp)
         Row(
             Modifier.weight(1f).height(48.dp).amberOrb(shape).clip(shape).clickable { Playback.playList(tracks, 0, shuffle = false) },
@@ -555,8 +562,7 @@ fun LibraryHub(nav: Nav) {
                     (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220)) + androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(260)) { if (dir > 0) it / 10 else -it / 10 }) togetherWith
                         androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(140))
                 },
-                // Pinch to resize: song rows, or covers across on Albums and Artists.
-                modifier = Modifier.weight(1f).libraryPinch(curKind),
+                modifier = Modifier.weight(1f),
                 label = "library tab",
             ) { tab ->
                 when (tab) {
@@ -570,30 +576,22 @@ fun LibraryHub(nav: Nav) {
                         val sort = AppState.settings.collectAsState().value.let { it.songSort + it.songSortDesc }
                         val tracks = remember(lib, stats, kind, sort) { tracksFor(kind, "", lib, stats) }
                         androidx.compose.runtime.LaunchedEffect(tracks) { Select.pool = tracks }
-                        val sb = androidx.compose.foundation.lazy.rememberLazyListState()
-                        Box(Modifier.fillMaxSize()) {
-                        LazyColumn(state = sb, contentPadding = PaddingValues(bottom = 24.dp)) {
-                            item {
-                                if (tracks.isNotEmpty()) {
-                                    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Text("${tracks.size} song${if (tracks.size == 1) "" else "s"} · ${fmtTime(tracks.sumOf { it.durationMs })}", style = body(12.sp, color = C.TextMid), modifier = Modifier.weight(1f))
-                                        if (sortable(kind) && tracks.size > 1) SortChip()
-                                    }
-                                    PlayShuffleRow(tracks)
-                                    Spacer(Modifier.height(8.dp))
-                                } else Text(
-                                    when (kind) { "top" -> "Rate songs 4 or 5 stars on the player to see them here."; "most", "played" -> "Songs you play show up here."; else -> "Nothing here yet." },
-                                    style = body(14.sp, color = C.TextMid), modifier = Modifier.padding(20.dp),
+                        // Pinch to resize (Poweramp's sizes); every song tab shares one size.
+                        ZoomPane(
+                            kind, tracks.size, { tracks[it].id },
+                            { i ->
+                                val t = tracks[i]
+                                ZItem(
+                                    "s${t.id}", t.title, t.artist, songMeta(t, stats[t.id]?.plays ?: 0), t.hiRes,
+                                    playing = st.current?.id == t.id, picked = t.id in Select.ids,
+                                    onClick = { if (Select.active) Select.toggle(t) else { Playback.playList(tracks, i, shuffle = false); nav.go(Route.Player) } },
+                                    onLong = { Select.toggle(t) }, actions = songActions(nav, t),
+                                    pic = { m, s, c -> ArtBox(albumOf(t), s, c, m) },
                                 )
-                            }
-                            itemsIndexed(tracks, key = { _, t -> t.id }) { i, t ->
-                                Box(Modifier.animateItem()) {
-                                    TrackRow(t, st.current?.id == t.id, { Playback.playList(tracks, i, shuffle = false); nav.go(Route.Player) }, songActions(nav, t))
-                                }
-                            }
-                        }
-                        ListScrollBar(sb) { i -> if (sortable(kind)) tracks.getOrNull(i - 1)?.let(::songLetter) else null }
-                        }
+                            },
+                            header = { inset -> SongsHeader(kind, tracks, inset) },
+                            letter = { i -> if (sortable(kind)) tracks.getOrNull(i)?.let(::songLetter) else null },
+                        )
                     }
                 }
             }
@@ -634,5 +632,23 @@ internal fun GroupList(nav: Nav, kind: String, lib: LibraryData) {
         }
     }
     ListScrollBar(sb) { i -> groups.getOrNull(i)?.first?.let { if (kind == "folders") letterOf(it.substringAfterLast('/')) else letterOf(it) } }
+    }
+}
+
+/** Song count, sort and Play / Shuffle above the songs (list or grid). */
+@Composable
+private fun SongsHeader(kind: String, tracks: List<Track>, inset: androidx.compose.ui.unit.Dp) {
+    Column {
+        if (tracks.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth().padding(start = inset, end = (inset - 8.dp).coerceAtLeast(0.dp), bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("${tracks.size} song${if (tracks.size == 1) "" else "s"} · ${fmtTime(tracks.sumOf { it.durationMs })}", style = body(12.sp, color = C.TextMid), modifier = Modifier.weight(1f))
+                if (sortable(kind) && tracks.size > 1) SortChip()
+            }
+            PlayShuffleRow(tracks, inset)
+            Spacer(Modifier.height(8.dp))
+        } else Text(
+            when (kind) { "top" -> "Rate songs 4 or 5 stars on the player to see them here."; "most", "played" -> "Songs you play show up here."; else -> "Nothing here yet." },
+            style = body(14.sp, color = C.TextMid), modifier = Modifier.padding(20.dp),
+        )
     }
 }
