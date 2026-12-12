@@ -130,6 +130,11 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.25.3" to listOf(
+            "Takeover: the seek bar shows the other app's song (time, length, playing or paused), and seeking moves that song",
+            "Takeover: covers from YouTube and apps that only give a link or put the picture in their notification",
+            "Takeover keeps lowering the media volume step by step while the other app can still be heard by itself (some phones take only a few steps at a time)",
+        ),
         "0.25.2" to listOf(
             "The app always opens on Now playing. With nothing to play (or no songs found) it shows Library and Settings buttons, so Settings is always reachable",
         ),

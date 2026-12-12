@@ -342,7 +342,10 @@ object Playback {
     /** Back to the start of the track, or to the previous track in the first 3 seconds. */
     fun previous() { if (Takeover.active) { Takeover.control("previous"); return }; if (player.currentPosition > 3000 || !player.hasPreviousMediaItem()) player.seekTo(0) else player.seekToPreviousMediaItem() }
 
-    fun seekTo(ms: Long) = player.seekTo(ms)
+    fun seekTo(ms: Long) { if (Takeover.active) { Takeover.seek(ms); main.postDelayed({ publish() }, 150); return }; player.seekTo(ms) }
+
+    /** The other app changed state during Takeover (played, paused, seeked): show it now. */
+    fun takeoverTick() { main.post { if (Takeover.active) publish() } }
 
     fun isReady() = ::player.isInitialized
     fun main(block: () -> Unit) { main.post(block) }
@@ -407,7 +410,7 @@ object Playback {
     fun onDvcChanged() { main.post { dvcListener?.invoke() } }
 
     /** The exact playing position right now (the state's position is updated a few times a second). */
-    fun positionNow(): Long = player.currentPosition
+    fun positionNow(): Long = (if (Takeover.active) Takeover.remotePosition() else null) ?: player.currentPosition
 
     fun setShuffle(on: Boolean) {
         player.shuffleModeEnabled = on
@@ -552,9 +555,10 @@ object Playback {
         val sess = UsbLive.session
         _state.value = PlayState(
             current = t,
-            playing = player.isPlaying,
-            positionMs = player.currentPosition.coerceAtLeast(0),
-            durationMs = player.duration.takeIf { it > 0 } ?: (t?.durationMs ?: 0),
+            // Takeover: the other app's song (its time, length and play state), not the live stream's.
+            playing = (if (Takeover.active) Takeover.remotePlaying() else null) ?: player.isPlaying,
+            positionMs = (if (Takeover.active) Takeover.remotePosition() else null) ?: player.currentPosition.coerceAtLeast(0),
+            durationMs = (if (Takeover.active) Takeover.remoteDuration() else null) ?: player.duration.takeIf { it > 0 } ?: (t?.durationMs ?: 0),
             queue = queue,
             index = player.currentMediaItemIndex,
             shuffle = player.shuffleModeEnabled,

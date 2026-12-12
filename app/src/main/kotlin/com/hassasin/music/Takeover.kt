@@ -62,6 +62,7 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.TransferListener
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 
 /**
  * Takeover: whatever another app plays (YouTube, YouTube Music, …) comes out through Hassasin instead, so it gets
@@ -114,6 +115,7 @@ object Takeover {
     private var wPos = 0L
     private var rPos = 0L
     @Volatile private var skipBytes = 0L
+    private var lastLower = 0L
     private var lastSkip = 0L
 
     fun track(title: String = "", artist: String = ""): Track = Track(
@@ -310,6 +312,11 @@ object Takeover {
     private fun watch() {
         val am = ctx.getSystemService(AudioManager::class.java)
         loud.value = ownPath() && am.getStreamVolume(AudioManager.STREAM_MUSIC) > 0
+        // vivo takes only a few steps down at a time: keep asking, one step a second, while the other app is heard.
+        if (loud.value && SystemClock.uptimeMillis() - lastLower > 1000) {
+            lastLower = SystemClock.uptimeMillis()
+            runCatching { am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, 0) }
+        }
         if (!loud.value && note.value?.startsWith("Lower") == true) note.value = null
         val allowed = listenerAllowed(ctx)
         noAccess.value = !allowed
@@ -365,6 +372,27 @@ object Takeover {
     fun listenerAllowed(context: Context): Boolean =
         android.provider.Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")?.contains(context.packageName) == true
 
+    /** The other app's song position (ms), counted on from its last report; null when unknown. */
+    fun remotePosition(): Long? {
+        val ps = Sessions.controller?.playbackState ?: return null
+        if (ps.position < 0) return null
+        val run = if (ps.state == PlaybackState.STATE_PLAYING) ((SystemClock.elapsedRealtime() - ps.lastPositionUpdateTime) * ps.playbackSpeed).toLong() else 0L
+        val d = remoteDuration()
+        return (ps.position + run).let { if (d != null) it.coerceAtMost(d) else it }.coerceAtLeast(0)
+    }
+
+    fun remoteDuration(): Long? = Sessions.controller?.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION)?.takeIf { it > 0 }
+
+    /** Whether the other app is playing; null when unknown (no notification access). */
+    fun remotePlaying(): Boolean? = Sessions.controller?.playbackState?.state?.let { it == PlaybackState.STATE_PLAYING || it == PlaybackState.STATE_BUFFERING }
+
+    /** Seeks the other app. False when it cannot be reached. */
+    fun seek(ms: Long): Boolean {
+        val c = Sessions.controller ?: return false
+        c.transportControls.seekTo(ms.coerceAtLeast(0))
+        return true
+    }
+
     /** Play / pause / next / previous for the other app. False when it cannot be reached (then the app's own player acts). */
     fun control(cmd: String): Boolean {
         val c = Sessions.controller ?: return false
@@ -388,7 +416,7 @@ object Takeover {
         private var msm: MediaSessionManager? = null
         private val cb = object : MediaController.Callback() {
             override fun onMetadataChanged(metadata: MediaMetadata?) { show() }
-            override fun onPlaybackStateChanged(state: PlaybackState?) { pick() }
+            override fun onPlaybackStateChanged(state: PlaybackState?) { pick(); Playback.takeoverTick() }
             override fun onSessionDestroyed() { pick() }
         }
         private val changed = MediaSessionManager.OnActiveSessionsChangedListener { pick() }
@@ -431,14 +459,39 @@ object Takeover {
             val t = md?.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty()
             val a = md?.getString(MediaMetadata.METADATA_KEY_ARTIST)?.ifBlank { null } ?: md?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST).orEmpty()
             val bmp = md?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: md?.getBitmap(MediaMetadata.METADATA_KEY_ART) ?: md?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
-            val changed = t != title || a != artist || app != source.value || bmp !== art.value
-            if (!changed) return
+            val songChanged = t != title || a != artist || app != source.value
+            if (!songChanged && (bmp == null || bmp === art.value)) return
             title = t; artist = a; source.value = app
-            if (bmp !== art.value) {
-                art.value = bmp
-                artBytes = bmp?.let { b -> java.io.ByteArrayOutputStream().also { o -> Bitmap.createScaledBitmap(b, minOf(b.width, 720), minOf(b.height, 720), true).compress(Bitmap.CompressFormat.JPEG, 90, o) }.toByteArray() }
+            when {
+                bmp != null -> setArt(bmp)
+                songChanged -> { setArt(null); findArt(c, md) }
             }
             if (active) Playback.takeoverUpdate(track(t, if (a.isNotBlank()) "$a · $app" else app))
+        }
+
+        private fun setArt(b: Bitmap?) {
+            if (b === art.value) return
+            art.value = b
+            artBytes = b?.let { x -> java.io.ByteArrayOutputStream().also { o -> Bitmap.createScaledBitmap(x, minOf(x.width, 720), minOf(x.height, 720), true).compress(Bitmap.CompressFormat.JPEG, 90, o) }.toByteArray() }
+        }
+
+        /**
+         * No picture in the song info (YouTube gives a link instead): load the link, or take the large picture from
+         * the app's own media notification.
+         */
+        private fun findArt(c: MediaController?, md: MediaMetadata?) {
+            val want = title
+            val uri = listOf(MediaMetadata.METADATA_KEY_ALBUM_ART_URI, MediaMetadata.METADATA_KEY_ART_URI, MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI)
+                .firstNotNullOfOrNull { k -> md?.getString(k)?.takeIf { it.isNotBlank() } }
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                var b: Bitmap? = null
+                if (uri != null) b = runCatching {
+                    val bytes = if (uri.startsWith("http")) Net.bytes(uri) else ctx.contentResolver.openInputStream(Uri.parse(uri))?.use { it.readBytes() }
+                    bytes?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) }
+                }.getOrNull()
+                if (b == null) b = TakeoverListener.pictureFor(c?.packageName)
+                main.post { if (title == want && b != null) { setArt(b); if (active) Playback.takeoverUpdate(track(title, if (artist.isNotBlank()) "$artist · ${source.value}" else source.value)) } }
+            }
         }
     }
 }
@@ -540,7 +593,27 @@ class TakeoverService : Service() {
 }
 
 /** Only so the app may read other apps' "now playing" (song, cover) and press their buttons during Takeover. */
-class TakeoverListener : NotificationListenerService()
+class TakeoverListener : NotificationListenerService() {
+    companion object {
+        @Volatile private var instance: TakeoverListener? = null
+
+        /** The big picture in [pkg]'s media notification (YouTube puts the video thumbnail there). */
+        fun pictureFor(pkg: String?): Bitmap? {
+            val me = instance ?: return null
+            if (pkg == null) return null
+            val ctx: Context = me
+            return runCatching {
+                me.activeNotifications.filter { it.packageName == pkg }.sortedByDescending { it.postTime }.firstNotNullOfOrNull { sbn ->
+                    val n = sbn.notification
+                    (n.extras.getParcelable<Bitmap>(Notification.EXTRA_PICTURE))
+                        ?: n.getLargeIcon()?.loadDrawable(ctx)?.let { d -> (d as? android.graphics.drawable.BitmapDrawable)?.bitmap ?: android.graphics.Bitmap.createBitmap(maxOf(1, d.intrinsicWidth), maxOf(1, d.intrinsicHeight), Bitmap.Config.ARGB_8888).also { bm -> val cv = android.graphics.Canvas(bm); d.setBounds(0, 0, cv.width, cv.height); d.draw(cv) } }
+                }
+            }.getOrNull()
+        }
+    }
+    override fun onListenerConnected() { instance = this }
+    override fun onListenerDisconnected() { if (instance === this) instance = null }
+}
 
 /** Turns Takeover on (microphone permission if needed, then Android's consent) or off. */
 @Composable

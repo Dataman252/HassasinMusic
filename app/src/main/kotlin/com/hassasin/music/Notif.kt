@@ -92,6 +92,12 @@ class NotifPlayer(player: Player) : ForwardingPlayer(player) {
     @Deprecated("Deprecated in Java") override fun decreaseDeviceVolume() { if (!setVol(stepNow() - 1)) @Suppress("DEPRECATION") super.decreaseDeviceVolume() }
     override fun setDeviceMuted(muted: Boolean, flags: Int) { if (!setVol(if (muted) 0 else if (DacVolume.on()) DacVolume.steps() / 2 else 20)) super.setDeviceMuted(muted, flags) }
 
+    // Takeover: the card shows the other app's song time and seeks it.
+    override fun getCurrentPosition(): Long = (if (Takeover.active) Takeover.remotePosition() else null) ?: super.getCurrentPosition()
+    override fun getContentPosition(): Long = (if (Takeover.active) Takeover.remotePosition() else null) ?: super.getContentPosition()
+    override fun getDuration(): Long = (if (Takeover.active) Takeover.remoteDuration() else null) ?: super.getDuration()
+    override fun getContentDuration(): Long = (if (Takeover.active) Takeover.remoteDuration() else null) ?: super.getContentDuration()
+    override fun seekTo(positionMs: Long) { if (!(Takeover.active && Takeover.seek(positionMs))) super.seekTo(positionMs) }
     // Takeover: the card's buttons press the other app's buttons.
     override fun play() { if (!(Takeover.active && Takeover.control("play"))) super.play() }
     override fun pause() { if (!(Takeover.active && Takeover.control("pause"))) super.pause() }
