@@ -107,9 +107,7 @@ fun PlayerScreen(nav: Nav) {
         Visualizer(settings.vizStyle, C.Amber.copy(alpha = 0.55f), Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(150.dp))
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 14.dp)) {
             if (t == null) {
-                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Text("Pick a song in your library to start.", style = body(15.sp, color = C.TextMid))
-                }
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { EmptyPlayer(nav) }
                 return@Column
             }
             if (Takeover.isTakeover(t)) TakeoverChip(Modifier.align(Alignment.CenterHorizontally).padding(top = 6.dp))
@@ -217,6 +215,34 @@ internal fun SoftDisc(bmp: android.graphics.Bitmap?, side: androidx.compose.ui.u
  * The song, centred: Library (left) and More (right) sit beside the title where the thumb reaches;
  * under it the sound path and the quality strip.
  */
+/** Nothing to play yet: say why, and give the way to the Library and to Settings. */
+@Composable
+private fun EmptyPlayer(nav: Nav) {
+    val lib by AppState.library.collectAsState()
+    val none = lib.tracks.isEmpty()
+    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Ico(I.Note, C.AmberText, 44.dp)
+        Text(if (none) "No songs found" else "Nothing playing", style = display(24.sp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Text(
+            if (none) "Put music on this phone, or check which folders the library shows in Settings › Library."
+            else "Pick a song in the Library, or set things up in Settings.",
+            style = body(14.sp, color = C.TextMid), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            val shape = RoundedCornerShape(24.dp)
+            Box(
+                Modifier.height(48.dp).amberOrb(shape).clip(shape).clickable { nav.toLibrary() }.padding(horizontal = 22.dp),
+                contentAlignment = Alignment.Center,
+            ) { Text("Library", style = body(15.sp, FontWeight.Bold, C.OnAccent)) }
+            Box(
+                Modifier.height(48.dp).raised(shape).clip(shape).clickable { nav.go(Route.Settings) }.padding(horizontal = 22.dp),
+                contentAlignment = Alignment.Center,
+            ) { Text("Settings", style = body(15.sp, FontWeight.Bold, C.TextHi)) }
+        }
+    }
+}
+
 @Composable
 private fun SongName(nav: Nav, t: Track, album: Album?, rating: Int, st: PlayState, settings: AppSettings, flow: Boolean) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {

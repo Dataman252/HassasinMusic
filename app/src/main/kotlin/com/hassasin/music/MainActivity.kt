@@ -159,8 +159,9 @@ class MainActivity : ComponentActivity() {
         granted = hasAudioPermission()
         if (granted) lifecycleScope.launch {
             AppState.scan()
-            // A song is ready to resume: start on the player, with the library one tap away.
-            if (savedInstanceState == null && Playback.state.value.current != null && nav.stack.size == 1) nav.go(Route.Player)
+            // Start on Now playing, with the library one tap away. With nothing to play it shows the way to the
+            // Library and Settings (an empty library alone has no way to Settings).
+            if (savedInstanceState == null && nav.stack.size == 1) nav.go(Route.Player)
         }
         else {
             val perms = mutableListOf(audioPermission)

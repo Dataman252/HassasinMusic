@@ -130,6 +130,9 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.25.2" to listOf(
+            "The app always opens on Now playing. With nothing to play (or no songs found) it shows Library and Settings buttons, so Settings is always reachable",
+        ),
         "0.25.1" to listOf(
             "Takeover: when the other app can still be heard by itself (some phones refuse to lower media volume for an app), the player says so and its Silence button opens Android's volume panel to slide Media to 0",
             "Takeover: the player offers notification access when it is missing; once allowed, the song, cover and buttons appear without starting Takeover again",
