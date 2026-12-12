@@ -21,13 +21,15 @@ object Dvc {
      * The phone's own direct outputs (Hi-Res Direct, MMAP direct): many phones ignore Android's volume there,
      * so the app's volume is always the one the keys, the twist knob and the lock screen move.
      */
-    fun forced(): Boolean = UsbLive.active && (UsbLive.kind == "android" || UsbLive.kind == "phone")
+    fun forced(): Boolean = directOut() || (Takeover.active && Takeover.sideStream)
+
+    private fun directOut() = UsbLive.active && (UsbLive.kind == "android" || UsbLive.kind == "phone")
 
     /** Steps above 100%: Volume Boost, up to +12 dB, with a limiter so it never clips. */
     const val BOOST_STEPS = 6
 
     /** Boost needs the app's own sample path (the phone's direct outputs), where the limiter runs. */
-    fun boostOk(): Boolean = forced()
+    fun boostOk(): Boolean = directOut()
 
     /** The highest step: 30 (100%), or 36 (+12 dB) where Boost works. */
     fun top(): Int = if (boostOk()) STEPS + BOOST_STEPS else STEPS

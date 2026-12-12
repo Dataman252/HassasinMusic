@@ -15,6 +15,7 @@ import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.media.AudioAttributes
 import android.media.AudioFormat
+import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.AudioPlaybackCaptureConfiguration
 import android.media.AudioRecord
@@ -75,6 +76,12 @@ import kotlinx.coroutines.launch
  */
 object Takeover {
     private const val TAG = "Takeover"
+
+    /** Debug lines, also to a small file (this phone hides app logs). */
+    fun dbg(m: String) {
+        Log.i(TAG, m)
+        runCatching { val f = java.io.File(ctx.getExternalFilesDir(null), "takeover.log"); if (f.length() > 200_000) f.delete(); f.appendText("${System.currentTimeMillis() % 100000000} $m\n") }
+    }
     const val ID = -4242L
     val URI: Uri = Uri.parse("takeover://live")
     private const val CHANNEL = "takeover"
@@ -93,6 +100,47 @@ object Takeover {
     val loud = MutableStateFlow(false)
     /** Notification access is missing: no song, cover or buttons for the other app. */
     val noAccess = MutableStateFlow(false)
+
+    /**
+     * The seek bar's waveform for the other app's song. There is no file to read, so it is drawn from the sound
+     * as it is heard: each part of the bar fills in when that part of the song plays (112 bars, like a song's).
+     */
+    val wave = MutableStateFlow<FloatArray?>(null)
+    private const val BARS = 112
+    private val waveSum = DoubleArray(BARS)
+    private val waveCount = IntArray(BARS)
+    private var waveFor = ""
+    private val levelLock = Any()
+    private var levelSum = 0.0
+    private var levelN = 0
+    private var lvlSum = 0.0; private var lvlN = 0L; private var lvlAt = 0L
+
+    private fun resetWave(key: String) {
+        waveFor = key
+        java.util.Arrays.fill(waveSum, 0.0); java.util.Arrays.fill(waveCount, 0)
+        wave.value = null
+    }
+
+    /** Twice a second: the sound heard since last time goes into the bar at the song's position. */
+    private fun feedWave() {
+        val (sum, n) = synchronized(levelLock) { val r = levelSum to levelN; levelSum = 0.0; levelN = 0; r }
+        if (n > 0) { lvlSum += sum; lvlN += n }
+        if (SystemClock.uptimeMillis() - lvlAt > 10_000 && lvlN > 0) {
+            dbg("level ${"%.1f".format(10 * kotlin.math.log10(lvlSum / lvlN + 1e-12))} dBFS rms, media volume ${ctx.getSystemService(AudioManager::class.java).getStreamVolume(AudioManager.STREAM_MUSIC)}, app volume ${Dvc.step()}/${Dvc.top()}")
+            lvlAt = SystemClock.uptimeMillis(); lvlSum = 0.0; lvlN = 0
+        }
+        val d = remoteDuration() ?: return
+        val pos = remotePosition() ?: return
+        val key = "${Sessions.title}|$d"
+        if (key != waveFor) resetWave(key)
+        if (n == 0 || remotePlaying() != true) return
+        // The sound reaches the speaker a little after the other app's clock says; place it a bit earlier.
+        val i = (((pos - 200).coerceAtLeast(0)).toDouble() / d * BARS).toInt().coerceIn(0, BARS - 1)
+        waveSum[i] += sum; waveCount[i] += n
+        val rms = FloatArray(BARS) { if (waveCount[it] == 0) 0f else kotlin.math.sqrt(waveSum[it] / waveCount[it]).toFloat() }
+        val peak = rms.maxOrNull()?.coerceAtLeast(1e-4f) ?: return
+        wave.value = FloatArray(BARS) { (rms[it] / peak).coerceIn(0f, 1f) }
+    }
 
     @Volatile var active = false
         private set
@@ -116,6 +164,53 @@ object Takeover {
     private var rPos = 0L
     @Volatile private var skipBytes = 0L
     private var lastLower = 0L
+
+    /**
+     * Phone output on the speaker: Hassasin plays the other app's sound on the alarm volume channel, so the media
+     * volume can go to 0 and silence only the other app. Not with headphones: Android plays alarms on the speaker too.
+     */
+    @Volatile var sideStream = false
+        private set
+    private var mediaBefore = -1
+
+    private fun speakerOnly(): Boolean {
+        val am = ctx.getSystemService(AudioManager::class.java)
+        val ear = setOf(
+            AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+            AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_LINE_ANALOG,
+        ) + (if (Build.VERSION.SDK_INT >= 31) setOf(AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER) else emptySet())
+        return am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).none { it.type in ear }
+    }
+
+    /** Picks the channel for the current output; switches when the output or headphones change. */
+    private fun chooseStream() {
+        val want = active && !ownPath() && speakerOnly()
+        if (want == sideStream) return
+        val am = ctx.getSystemService(AudioManager::class.java)
+        sideStream = want
+        if (!want && note.value?.startsWith("On the phone speaker") == true) note.value = null
+        // The alarm volume itself is left alone (a phone may not let the app put it back, and the next alarm would ring at full).
+        if (want && am.getStreamVolume(AudioManager.STREAM_ALARM) * 2 < am.getStreamMaxVolume(AudioManager.STREAM_ALARM))
+            note.value = "On the phone speaker Takeover plays at the Alarm volume. Raise Alarm in Sound settings for more."
+        dbg("phone speaker channel ${if (want) "alarm" else "media"}")
+        Playback.takeoverAttrs()
+        Dvc.applyNow()
+        if (active) {
+            if (silenceable()) quietOthers()
+            else { restoreMedia(); quietOthers() }
+        }
+    }
+
+    private fun restoreMedia() {
+        if (mediaBefore < 0) return
+        val am = ctx.getSystemService(AudioManager::class.java)
+        runCatching { am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0) }
+        runCatching { am.setStreamVolume(AudioManager.STREAM_MUSIC, mediaBefore, 0) }
+        mediaBefore = -1
+    }
+
+    /** The other app can be silenced with the media volume without silencing Hassasin. */
+    private fun silenceable() = ownPath() || sideStream
     private var lastSkip = 0L
 
     fun track(title: String = "", artist: String = ""): Track = Track(
@@ -160,6 +255,7 @@ object Takeover {
         Log.i(TAG, "capturing ${rate} Hz ${if (float) "float" else "16-bit"}")
         Sessions.start(ctx)
         runOnMain {
+            chooseStream()
             Playback.takeoverStart(track(Sessions.title, Sessions.artist))
             main.postDelayed({ quietOthers() }, 1500)
             main.postDelayed(drift, 1000)
@@ -178,7 +274,13 @@ object Takeover {
             stopCapture()
             Sessions.stop()
             source.value = ""; art.value = null; artBytes = null; note.value = null; loud.value = false; noAccess.value = false
+            resetWave("")
             Playback.takeoverStop(restore)
+            // Volumes back to how they were before Takeover.
+            val am = ctx.getSystemService(AudioManager::class.java)
+            sideStream = false
+            restoreMedia()
+            Dvc.applyNow()
             runCatching { ctx.stopService(Intent(ctx, TakeoverService::class.java)) }
         }
     }
@@ -230,6 +332,11 @@ object Takeover {
             val n = rec.read(bb, chunk, AudioRecord.READ_BLOCKING)
             if (n <= 0) { if (gen != generation) break; SystemClock.sleep(5); continue }
             val m = n - n % bpf
+            // Loudness for the seek bar's waveform (sum of squares of the left+right average).
+            var sq = 0.0; var cnt = 0
+            if (float) { var k = 0; while (k + 8 <= m) { val v = (bb.getFloat(k) + bb.getFloat(k + 4)) * 0.5; sq += v * v; cnt++; k += 8 } }
+            else { var k = 0; while (k + 4 <= m) { val v = (bb.getShort(k) + bb.getShort(k + 2)) / 65536.0; sq += v * v; cnt++; k += 4 } }
+            synchronized(levelLock) { levelSum += sq; levelN += cnt }
             bb.get(tmp, 0, m)
             synchronized(lock) {
                 for (i in 0 until m) ring[((wPos + i) % ring.size).toInt()] = tmp[i]
@@ -304,6 +411,7 @@ object Takeover {
                 }
             }
             watch()
+            feedWave()
             main.postDelayed(this, 500)
         }
     }
@@ -311,7 +419,8 @@ object Takeover {
     /** Twice a second: is the other app still heard by itself, and did notification access arrive? */
     private fun watch() {
         val am = ctx.getSystemService(AudioManager::class.java)
-        loud.value = ownPath() && am.getStreamVolume(AudioManager.STREAM_MUSIC) > 0
+        chooseStream()
+        loud.value = silenceable() && am.getStreamVolume(AudioManager.STREAM_MUSIC) > 0
         // vivo takes only a few steps down at a time: keep asking, one step a second, while the other app is heard.
         if (loud.value && SystemClock.uptimeMillis() - lastLower > 1000) {
             lastLower = SystemClock.uptimeMillis()
@@ -321,15 +430,16 @@ object Takeover {
         val allowed = listenerAllowed(ctx)
         noAccess.value = !allowed
         if (allowed && !Sessions.running) Sessions.start(ctx)
+        Sessions.retryArt()
     }
 
     private fun ownPath() = UsbLive.active && (UsbLive.kind == "usb" || UsbLive.kind == "android" || UsbLive.kind == "phone")
 
     /** Android's volume panel, where Media can be slid to 0 (when the phone refuses the app's own request). */
     fun openVolumePanel(context: Context) {
-        val i = if (Build.VERSION.SDK_INT >= 29) Intent(android.provider.Settings.Panel.ACTION_VOLUME) else Intent(android.provider.Settings.ACTION_SOUND_SETTINGS)
-        runCatching { context.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-            .onFailure { runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_SOUND_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+        // Sound settings, not the volume panel: on some phones (vivo) the panel has no Media slider.
+        runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_SOUND_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            .onFailure { if (Build.VERSION.SDK_INT >= 29) runCatching { context.startActivity(Intent(android.provider.Settings.Panel.ACTION_VOLUME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
     }
 
     fun openAccess(context: Context) {
@@ -342,11 +452,12 @@ object Takeover {
      */
     private fun quietOthers() {
         if (!active) return
-        if (!ownPath()) {
-            note.value = "Pick Hi-Res Direct or a USB DAC above, or you will hear the other app twice."
+        if (!silenceable()) {
+            note.value = "With headphones on the Phone output the other app is heard twice. Pick Hi-Res Direct or a USB DAC."
             return
         }
         val am = ctx.getSystemService(AudioManager::class.java)
+        if (mediaBefore < 0) mediaBefore = am.getStreamVolume(AudioManager.STREAM_MUSIC)
         runCatching { am.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0) }
         runCatching { am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0) }
         // Some phones (vivo) refuse a jump to 0 but take single steps down, a moment apart.
@@ -359,7 +470,7 @@ object Takeover {
                     runCatching { am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, 0) }
                     main.postDelayed(this, 150)
                 } else {
-                    note.value = if (v > 0) "Lower the phone's media volume to 0, so only Hassasin plays the other app." else null
+                    note.value = if (v > 0) "Lower the phone's media volume to 0, so only Hassasin plays the other app." else note.value?.takeIf { it.startsWith("On the phone speaker") }
                     Log.i(TAG, "media volume now $v after $tries steps")
                 }
             }
@@ -456,10 +567,14 @@ object Takeover {
             val c = controller
             val app = c?.packageName?.let { p -> runCatching { ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(p, 0)).toString() }.getOrDefault(p) } ?: ""
             val md = c?.metadata
-            val t = md?.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty()
             val a = md?.getString(MediaMetadata.METADATA_KEY_ARTIST)?.ifBlank { null } ?: md?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST).orEmpty()
+            // Some apps put the channel in the title field; the description's title is the song then.
+            val t = listOfNotNull(md?.getString(MediaMetadata.METADATA_KEY_TITLE), md?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE), md?.description?.title?.toString())
+                .map { it.trim() }.filter { it.isNotBlank() }.let { l -> l.firstOrNull { !it.equals(a, true) } ?: l.firstOrNull() }.orEmpty()
+                .let { videoTitle(it, a) }
             val bmp = md?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: md?.getBitmap(MediaMetadata.METADATA_KEY_ART) ?: md?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
             val songChanged = t != title || a != artist || app != source.value
+            if (songChanged) dbg("song info from ${c?.packageName}: keys ${md?.keySet()?.sorted()}, picture ${bmp?.let { "${it.width}x${it.height}" } ?: "none"}")
             if (!songChanged && (bmp == null || bmp === art.value)) return
             title = t; artist = a; source.value = app
             when {
@@ -467,6 +582,28 @@ object Takeover {
                 songChanged -> { setArt(null); findArt(c, md) }
             }
             if (active) Playback.takeoverUpdate(track(t, if (a.isNotBlank()) "$a · $app" else app))
+        }
+
+        /** "Artist - Song (Official Music Video)" from video apps becomes "Song". */
+        private fun videoTitle(raw: String, artist: String): String {
+            var t = raw
+            val dash = Regex("\\s+[-–—|]\\s+|:\\s+").find(t)
+            if (dash != null) {
+                val left = t.substring(0, dash.range.first).trim(); val right = t.substring(dash.range.last + 1).trim()
+                if (right.isNotBlank() && (artist.isBlank() || left.equals(artist, true) || left.contains(artist, true) || artist.contains(left, true))) t = right
+            }
+            t = t.replace(Regex("\\s*[(\\[][^)\\]]*(official|video|audio|lyric|visuali[sz]er|music|hd|4k)[^)\\]]*[)\\]]", RegexOption.IGNORE_CASE), "").trim()
+            return t.ifBlank { raw }
+        }
+
+        private var lastTry = 0L
+
+        /** No cover yet: the other app may post its notification picture a little after the song starts; ask again. */
+        fun retryArt() {
+            if (art.value != null || controller == null) return
+            if (SystemClock.uptimeMillis() - lastTry < 2000) return
+            lastTry = SystemClock.uptimeMillis()
+            findArt(controller, controller?.metadata)
         }
 
         private fun setArt(b: Bitmap?) {
@@ -490,6 +627,7 @@ object Takeover {
                     bytes?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) }
                 }.getOrNull()
                 if (b == null) b = TakeoverListener.pictureFor(c?.packageName)
+                dbg("cover: link ${uri != null}, found ${b?.let { "${it.width}x${it.height}" } ?: "nothing"}")
                 main.post { if (title == want && b != null) { setArt(b); if (active) Playback.takeoverUpdate(track(title, if (artist.isNotBlank()) "$artist · ${source.value}" else source.value)) } }
             }
         }
@@ -599,16 +737,18 @@ class TakeoverListener : NotificationListenerService() {
 
         /** The big picture in [pkg]'s media notification (YouTube puts the video thumbnail there). */
         fun pictureFor(pkg: String?): Bitmap? {
-            val me = instance ?: return null
+            val me = instance ?: run { Takeover.dbg("cover: notification reader not connected"); return null }
             if (pkg == null) return null
             val ctx: Context = me
             return runCatching {
-                me.activeNotifications.filter { it.packageName == pkg }.sortedByDescending { it.postTime }.firstNotNullOfOrNull { sbn ->
+                val all = me.activeNotifications
+                Takeover.dbg("cover: ${all.size} notifications, ${all.count { it.packageName == pkg }} from $pkg, large icon ${all.filter { it.packageName == pkg }.map { it.notification.getLargeIcon()?.type }}")
+                all.filter { it.packageName == pkg }.sortedByDescending { it.postTime }.firstNotNullOfOrNull { sbn ->
                     val n = sbn.notification
                     (n.extras.getParcelable<Bitmap>(Notification.EXTRA_PICTURE))
                         ?: n.getLargeIcon()?.loadDrawable(ctx)?.let { d -> (d as? android.graphics.drawable.BitmapDrawable)?.bitmap ?: android.graphics.Bitmap.createBitmap(maxOf(1, d.intrinsicWidth), maxOf(1, d.intrinsicHeight), Bitmap.Config.ARGB_8888).also { bm -> val cv = android.graphics.Canvas(bm); d.setBounds(0, 0, cv.width, cv.height); d.draw(cv) } }
                 }
-            }.getOrNull()
+            }.onFailure { Takeover.dbg("cover: failed $it") }.getOrNull()
         }
     }
     override fun onListenerConnected() { instance = this }

@@ -130,6 +130,13 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.25.4" to listOf(
+            "Takeover: the other app's cover now shows on the Flow player too, with the Takeover bar above the song name",
+            "Takeover: the seek bar waveform draws itself from the sound as the song plays",
+            "Takeover: video titles cleaned up (\"Artist - Song (Official Video)\" shows as the song) and the app's real name instead of its package id",
+            "Takeover on the Phone output through the speaker: Hassasin plays on the alarm channel so the media volume can silence the other app (no more double sound). The alarm volume is never changed by the app; the media volume goes back when Takeover stops",
+            "Takeover: the Silence button opens Sound settings, where Media can be slid to 0 (the volume panel has no Media slider on some phones)",
+        ),
         "0.25.3" to listOf(
             "Takeover: the seek bar shows the other app's song (time, length, playing or paused), and seeking moves that song",
             "Takeover: covers from YouTube and apps that only give a link or put the picture in their notification",

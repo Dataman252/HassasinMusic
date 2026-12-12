@@ -241,11 +241,19 @@ object Playback {
         if (beforeTakeover == null) beforeTakeover = Triple(queue, player.currentMediaItemIndex, player.currentPosition.coerceAtLeast(0))
         saveResume()
         queue = listOf(t)
-        player.setAudioAttributes(musicAttrs, false)
+        player.setAudioAttributes(takeoverAttrsNow(), false)
         player.setMediaItem(item(t))
         player.prepare()
         player.play()
         publish()
+    }
+
+    private val alarmAttrs = AudioAttributes.Builder().setUsage(C.USAGE_ALARM).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
+    private fun takeoverAttrsNow() = if (Takeover.sideStream) alarmAttrs else musicAttrs
+
+    /** Takeover's channel changed (alarm on the phone speaker, media elsewhere). */
+    fun takeoverAttrs() {
+        main.post { if (Takeover.active && isReady()) player.setAudioAttributes(takeoverAttrsNow(), false) }
     }
 
     /** The other app moved to another song: new title and cover, same stream. */

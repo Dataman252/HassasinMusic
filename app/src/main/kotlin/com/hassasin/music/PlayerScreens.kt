@@ -129,7 +129,9 @@ fun PlayerScreen(nav: Nav) {
             SongName(nav, t, album, stats[t.id]?.rating ?: 0, st, settings, flow = false)
             Spacer(Modifier.height(14.dp))
             // 4 + 5. The seek bar behind the play controls (style chosen in Settings).
-            val peaks by produceState<FloatArray?>(null, t.id) { value = Waveform.peaks(context, t) }
+            val filePeaks by produceState<FloatArray?>(null, t.id) { value = if (Takeover.isTakeover(t)) null else Waveform.peaks(context, t) }
+                val livePeaks by Takeover.wave.collectAsState()
+                val peaks = if (Takeover.isTakeover(t)) livePeaks else filePeaks
             SeekZone(
                 settings.seekStyle, peaks, if (st.durationMs > 0) st.positionMs.toFloat() / st.durationMs else 0f, st.playing,
                 st.positionMs, st.durationMs, { Playback.seekTo((it * st.durationMs).toLong()) },
@@ -256,7 +258,7 @@ private fun SongName(nav: Nav, t: Track, album: Album?, rating: Int, st: PlaySta
                 label = "song name",
             ) { song ->
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    val title = ArtRepo.cleanSongTitle(song.title).ifBlank { song.title }
+                    val title = if (Takeover.isTakeover(song)) song.title else ArtRepo.cleanSongTitle(song.title).ifBlank { song.title }
                     Text(
                         if (flow) title.uppercase() else title,
                         style = if (flow) display(26.sp).copy(lineHeight = 30.sp, letterSpacing = 0.sp) else display(22.sp),
@@ -1083,8 +1085,10 @@ private fun FlowPlayer(nav: Nav, t: Track, st: PlayState, settings: AppSettings,
                             drawRect(Brush.verticalGradient(0.55f to Color.Black, 1f to Color.Transparent), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
                         },
                 ) {
+                    val takeoverArt by Takeover.art.collectAsState()
                     CoverPager(st) { song, isCurrent ->
-                        val b = rememberArtBitmap(albumOf(song), 1000)
+                        val fileArt = rememberArtBitmap(albumOf(song), 1000)
+                        val b = if (Takeover.isTakeover(song)) takeoverArt else fileArt
                         CoverSwipe.Register(song, b)
                         Box(Modifier.fillMaxSize().coverBubbles(song, b) { nav.go(Route.FixArt(albumOf(song)?.key ?: song.albumKey)) }, contentAlignment = Alignment.Center) {
                             if (b != null) Box(Modifier.fillMaxSize().depth(-3f, overscan = 1.05f)) { CoverPicture(b, albumOf(song)?.key ?: song.albumKey) }
@@ -1097,10 +1101,13 @@ private fun FlowPlayer(nav: Nav, t: Track, st: PlayState, settings: AppSettings,
                 Box(Modifier.fillMaxWidth().height(110.dp).background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent))))
             }
             Column(Modifier.padding(horizontal = 14.dp)) {
+                if (Takeover.isTakeover(t)) TakeoverChip(Modifier.align(Alignment.CenterHorizontally).padding(bottom = 6.dp))
                 SongName(nav, t, albumOf(t), rating, st, settings, flow = true)
             }
             Column(Modifier.padding(horizontal = 18.dp)) {
-                val peaks by produceState<FloatArray?>(null, t.id) { value = Waveform.peaks(context, t) }
+                val filePeaks by produceState<FloatArray?>(null, t.id) { value = if (Takeover.isTakeover(t)) null else Waveform.peaks(context, t) }
+                val livePeaks by Takeover.wave.collectAsState()
+                val peaks = if (Takeover.isTakeover(t)) livePeaks else filePeaks
                 SeekZone(
                     settings.seekStyle, peaks, if (st.durationMs > 0) st.positionMs.toFloat() / st.durationMs else 0f, st.playing,
                     st.positionMs, st.durationMs, { Playback.seekTo((it * st.durationMs).toLong()) },
