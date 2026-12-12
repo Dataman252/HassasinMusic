@@ -130,6 +130,11 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.25.6" to listOf(
+            "Takeover lowers the media volume by itself, step by step, until the other app is silent (on phones that slow down an app's volume changes it takes a little while)",
+            "Takeover: while the other app can still be heard, the volume keys lower the media volume (instant silence); after that they move Hassasin's volume again",
+            "Takeover on the Phone output: as loud as the other app was. It plays through the phone's music output (with the phone's speaker processing) on the louder of the Alarm or Assistant volume, and says so if that volume is turned down. Works with headphones too (Assistant channel)",
+        ),
         "0.25.5" to listOf(
             "Volume Boost on the Phone output too: turn the volume knob past 100% (up to +12 dB). The app's sound engine adds the gain and its limiter keeps it from clipping; the knob glows red while boosting",
             "With Android's volume: Boost starts above the maximum media volume (knob only; lowering the media volume turns Boost off). With the app volume: same 36 steps as Hi-Res Direct",

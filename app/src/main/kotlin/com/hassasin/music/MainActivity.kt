@@ -215,7 +215,7 @@ class MainActivity : ComponentActivity() {
             return true
         }
         // DVC: the volume keys move the app's own volume (Android's stays at maximum).
-        if (Dvc.on() && (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)) {
+        if (Dvc.keysToApp() && (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)) {
             if (event.action == KeyEvent.ACTION_DOWN) {
                 Dvc.setStep(Dvc.step() + if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP) 1 else -1)
                 volumeShownAt = System.currentTimeMillis()

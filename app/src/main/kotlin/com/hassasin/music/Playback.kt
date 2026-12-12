@@ -72,11 +72,19 @@ private class MusicRenderersFactory(context: Context) : DefaultRenderersFactory(
         // The app's resampler (when switched on) runs first, then the effects engine.
         val engineTuned = SoundEngine(forUsb = false)
         val engineHires = SoundEngine(forUsb = false)
+        // Takeover on the Phone output: ask for the "deep buffer" music output, where the phone's own speaker
+        // processing runs (the Assistant channel would otherwise get the plain low-latency output, quieter).
+        val trackProvider = object : androidx.media3.exoplayer.audio.DefaultAudioTrackProvider() {
+            override fun customizeAudioTrackBuilder(b: android.media.AudioTrack.Builder): android.media.AudioTrack.Builder =
+                if (Takeover.sideStream && android.os.Build.VERSION.SDK_INT >= 26) b.setPerformanceMode(android.media.AudioTrack.PERFORMANCE_MODE_POWER_SAVING) else b
+        }
         val tuned = DefaultAudioSink.Builder(context)
+            .setAudioTrackProvider(trackProvider)
             .setAudioProcessors(arrayOf(AppResampler(context, floatSink = false, engine = engineTuned), engineTuned))
             .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
             .build()
         val hires = DefaultAudioSink.Builder(context)
+            .setAudioTrackProvider(trackProvider)
             .setAudioProcessors(arrayOf(AppResampler(context, floatSink = true, engine = engineHires), engineHires))
             .setEnableFloatOutput(true)
             .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
@@ -248,8 +256,7 @@ object Playback {
         publish()
     }
 
-    private val alarmAttrs = AudioAttributes.Builder().setUsage(C.USAGE_ALARM).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
-    private fun takeoverAttrsNow() = if (Takeover.sideStream) alarmAttrs else musicAttrs
+    private fun takeoverAttrsNow() = if (Takeover.sideStream) AudioAttributes.Builder().setUsage(Takeover.sideUsage).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build() else musicAttrs
 
     /** Takeover's channel changed (alarm on the phone speaker, media elsewhere). */
     fun takeoverAttrs() {

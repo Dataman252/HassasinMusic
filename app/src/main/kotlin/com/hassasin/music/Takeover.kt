@@ -166,12 +166,19 @@ object Takeover {
     private var lastLower = 0L
 
     /**
-     * Phone output on the speaker: Hassasin plays the other app's sound on the alarm volume channel, so the media
-     * volume can go to 0 and silence only the other app. Not with headphones: Android plays alarms on the speaker too.
+     * Phone output: Hassasin plays the other app's sound on the Assistant volume channel (routed like music, to the
+     * speaker or headphones), so the media volume can go to 0 and silence only the other app.
      */
     @Volatile var sideStream = false
         private set
     private var mediaBefore = -1
+    private var assistantBefore = -1
+    /** Android's Assistant volume channel (hidden constant AudioSystem.STREAM_ASSISTANT). */
+    private const val STREAM_ASSISTANT = 11
+
+    /** The usage Hassasin plays with on the Phone output: alarm (speaker only, when it is the louder) or assistant. */
+    @Volatile var sideUsage = androidx.media3.common.C.USAGE_ASSISTANT
+        private set
 
     private fun speakerOnly(): Boolean {
         val am = ctx.getSystemService(AudioManager::class.java)
@@ -182,17 +189,37 @@ object Takeover {
         return am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).none { it.type in ear }
     }
 
+    private fun frac(am: AudioManager, stream: Int) = runCatching { am.getStreamVolume(stream).toFloat() / am.getStreamMaxVolume(stream).coerceAtLeast(1) }.getOrDefault(0f)
+
+    /** The louder of the two channels the media volume does not touch (alarms ring on the speaker too, so speaker only). */
+    private fun pickUsage(am: AudioManager): Int =
+        if (speakerOnly() && frac(am, AudioManager.STREAM_ALARM) > frac(am, STREAM_ASSISTANT)) androidx.media3.common.C.USAGE_ALARM else androidx.media3.common.C.USAGE_ASSISTANT
+
+    private fun channelNote(am: AudioManager) {
+        val alarm = sideUsage == androidx.media3.common.C.USAGE_ALARM
+        val st = if (alarm) AudioManager.STREAM_ALARM else STREAM_ASSISTANT
+        val v = am.getStreamVolume(st); val m = am.getStreamMaxVolume(st)
+        val text = if (sideStream && v < m) "Takeover plays at the ${if (alarm) "Alarm" else "Assistant"} volume ($v of $m), quieter than the other app. Raise it in Sound settings." else null
+        if (text != null) note.value = text else if (note.value?.startsWith("Takeover plays at") == true) note.value = null
+    }
+
     /** Picks the channel for the current output; switches when the output or headphones change. */
     private fun chooseStream() {
-        val want = active && !ownPath() && speakerOnly()
-        if (want == sideStream) return
+        val want = active && !ownPath()
         val am = ctx.getSystemService(AudioManager::class.java)
+        val usage = if (want) pickUsage(am) else sideUsage
+        if (want == sideStream && usage == sideUsage) { channelNote(am); return }
+        val onlyUsage = want == sideStream
         sideStream = want
-        if (!want && note.value?.startsWith("On the phone speaker") == true) note.value = null
-        // The alarm volume itself is left alone (a phone may not let the app put it back, and the next alarm would ring at full).
-        if (want && am.getStreamVolume(AudioManager.STREAM_ALARM) * 2 < am.getStreamMaxVolume(AudioManager.STREAM_ALARM))
-            note.value = "On the phone speaker Takeover plays at the Alarm volume. Raise Alarm in Sound settings for more."
-        dbg("phone speaker channel ${if (want) "alarm" else "media"}")
+        sideUsage = usage
+        if (onlyUsage) { dbg("phone channel now ${if (usage == androidx.media3.common.C.USAGE_ALARM) "alarm" else "assistant"}"); Playback.takeoverAttrs(); channelNote(am); return }
+        // The Assistant channel at full, so the knob alone sets the level (only the Assistant's spoken answers share it).
+        if (want) {
+            if (assistantBefore < 0) assistantBefore = am.getStreamVolume(STREAM_ASSISTANT)
+            runCatching { am.setStreamVolume(STREAM_ASSISTANT, am.getStreamMaxVolume(STREAM_ASSISTANT), 0) }
+        }
+        dbg("phone channel ${if (!want) "media" else if (usage == androidx.media3.common.C.USAGE_ALARM) "alarm (${am.getStreamVolume(AudioManager.STREAM_ALARM)})" else "assistant (${am.getStreamVolume(STREAM_ASSISTANT)})"}")
+        channelNote(am)
         Playback.takeoverAttrs()
         Dvc.applyNow()
         if (active) {
@@ -279,6 +306,8 @@ object Takeover {
             // Volumes back to how they were before Takeover.
             val am = ctx.getSystemService(AudioManager::class.java)
             sideStream = false
+            if (assistantBefore >= 0) runCatching { am.setStreamVolume(STREAM_ASSISTANT, assistantBefore, 0) }
+            assistantBefore = -1
             restoreMedia()
             Dvc.applyNow()
             runCatching { ctx.stopService(Intent(ctx, TakeoverService::class.java)) }
@@ -420,17 +449,40 @@ object Takeover {
     private fun watch() {
         val am = ctx.getSystemService(AudioManager::class.java)
         chooseStream()
+        val wasLoud = loud.value
         loud.value = silenceable() && am.getStreamVolume(AudioManager.STREAM_MUSIC) > 0
+        // While the other app is heard, the volume keys lower Android's media volume (the phone takes that from a key).
+        if (loud.value != wasLoud) Playback.onDvcChanged()
         // vivo takes only a few steps down at a time: keep asking, one step a second, while the other app is heard.
-        if (loud.value && SystemClock.uptimeMillis() - lastLower > 1000) {
+        if (loud.value && SystemClock.uptimeMillis() - lastLower > 900) {
             lastLower = SystemClock.uptimeMillis()
-            runCatching { am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, 0) }
+            lowerOnce(am)
         }
         if (!loud.value && note.value?.startsWith("Lower") == true) note.value = null
         val allowed = listenerAllowed(ctx)
         noAccess.value = !allowed
         if (allowed && !Sessions.running) Sessions.start(ctx)
         Sessions.retryArt()
+    }
+
+    /**
+     * One step down of the media volume. Some phones (vivo) ignore an app's own request, so each way is tried in turn
+     * and the one that works is kept: the app's request, Android's "suggested" volume, the other app's own session.
+     */
+    private var lowerTurn = 0
+    private fun lowerOnce(am: AudioManager) {
+        val before = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+        if (before <= 0) return
+        // vivo throttles an app's volume requests but takes these two ways now and then; alternate them.
+        val viaSession = lowerTurn++ % 2 == 1 && Sessions.controller != null
+        runCatching {
+            if (viaSession) Sessions.controller?.adjustVolume(AudioManager.ADJUST_LOWER, 0)
+            else am.adjustSuggestedStreamVolume(AudioManager.ADJUST_LOWER, AudioManager.STREAM_MUSIC, 0)
+        }
+        main.postDelayed({
+            val after = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+            if (after < before) dbg("media volume $before -> $after by ${if (viaSession) "session" else "suggested"}")
+        }, 80)
     }
 
     private fun ownPath() = UsbLive.active && (UsbLive.kind == "usb" || UsbLive.kind == "android" || UsbLive.kind == "phone")
@@ -452,25 +504,21 @@ object Takeover {
      */
     private fun quietOthers() {
         if (!active) return
-        if (!silenceable()) {
-            note.value = "With headphones on the Phone output the other app is heard twice. Pick Hi-Res Direct or a USB DAC."
-            return
-        }
+        if (!silenceable()) return
         val am = ctx.getSystemService(AudioManager::class.java)
         if (mediaBefore < 0) mediaBefore = am.getStreamVolume(AudioManager.STREAM_MUSIC)
         runCatching { am.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0) }
-        runCatching { am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0) }
         // Some phones (vivo) refuse a jump to 0 but take single steps down, a moment apart.
         var tries = 0
         val step = object : Runnable {
             override fun run() {
                 if (!active) return
                 val v = am.getStreamVolume(AudioManager.STREAM_MUSIC)
-                if (v > 0 && tries++ < 20) {
-                    runCatching { am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, 0) }
-                    main.postDelayed(this, 150)
+                if (v > 0 && tries++ < 3) {
+                    lowerOnce(am)
+                    main.postDelayed(this, 500)
                 } else {
-                    note.value = if (v > 0) "Lower the phone's media volume to 0, so only Hassasin plays the other app." else note.value?.takeIf { it.startsWith("On the phone speaker") }
+                    if (v == 0 && note.value?.startsWith("Lower") == true) note.value = null
                     Log.i(TAG, "media volume now $v after $tries steps")
                 }
             }
@@ -818,7 +866,7 @@ fun TakeoverChip(modifier: Modifier = Modifier) {
             Text("Takeover${if (src.isNotBlank()) " · $src" else ""}", style = body(12.sp, FontWeight.Bold, C.AmberText))
             Text("  ·  Stop", style = body(12.sp, color = C.TextMid))
         }
-        if (loud) TakeoverAsk("${src.ifBlank { "The other app" }} still plays aloud too: slide Media to 0", "Silence") { Takeover.openVolumePanel(context) }
+        if (loud) TakeoverAsk("${src.ifBlank { "The other app" }} still plays aloud too: press volume down until it is silent", "Settings") { Takeover.openVolumePanel(context) }
         if (noAccess) TakeoverAsk("To see the song and cover and use the buttons, allow notification access", "Allow") { Takeover.openAccess(context) }
     }
 }

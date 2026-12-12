@@ -23,6 +23,9 @@ object Dvc {
      */
     fun forced(): Boolean = directOut() || (Takeover.active && Takeover.sideStream)
 
+    /** The volume keys and the session's volume move the app volume (not while Takeover waits for the media volume to reach 0). */
+    fun keysToApp(): Boolean = on() && !(Takeover.active && Takeover.loud.value)
+
     fun directOut() = UsbLive.active && (UsbLive.kind == "android" || UsbLive.kind == "phone")
 
     /** Steps above 100%: Volume Boost, up to +12 dB, with a limiter so it never clips. */

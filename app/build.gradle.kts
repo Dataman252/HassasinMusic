@@ -16,8 +16,8 @@ android {
         applicationId = "com.hassasin.music"
         minSdk = 28
         targetSdk = 35
-        versionCode = 71
-        versionName = "0.25.5"
+        versionCode = 72
+        versionName = "0.25.6"
         ndk { abiFilters += setOf("arm64-v8a", "armeabi-v7a") }
     }
 

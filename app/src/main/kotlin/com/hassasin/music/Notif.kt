@@ -77,12 +77,12 @@ class NotifPlayer(player: Player) : ForwardingPlayer(player) {
     // the app volume (also with the screen off) while Android's own media volume stays at maximum.
     override fun getDeviceInfo(): androidx.media3.common.DeviceInfo = when {
         DacVolume.on() -> androidx.media3.common.DeviceInfo.Builder(androidx.media3.common.DeviceInfo.PLAYBACK_TYPE_REMOTE).setMinVolume(0).setMaxVolume(DacVolume.steps()).build()
-        Dvc.on() -> androidx.media3.common.DeviceInfo.Builder(androidx.media3.common.DeviceInfo.PLAYBACK_TYPE_REMOTE).setMinVolume(0).setMaxVolume(Dvc.top()).build()
+        Dvc.keysToApp() -> androidx.media3.common.DeviceInfo.Builder(androidx.media3.common.DeviceInfo.PLAYBACK_TYPE_REMOTE).setMinVolume(0).setMaxVolume(Dvc.top()).build()
         else -> super.getDeviceInfo()
     }
-    override fun getDeviceVolume(): Int = when { DacVolume.on() -> DacVolume.step(); Dvc.on() -> Dvc.step(); else -> super.getDeviceVolume() }
-    override fun isDeviceMuted(): Boolean = when { DacVolume.on() -> DacVolume.step() == 0; Dvc.on() -> Dvc.step() == 0; else -> super.isDeviceMuted() }
-    private fun setVol(v: Int): Boolean = when { DacVolume.on() -> { DacVolume.setStep(v); true }; Dvc.on() -> { Dvc.setStep(v); true }; else -> false }
+    override fun getDeviceVolume(): Int = when { DacVolume.on() -> DacVolume.step(); Dvc.keysToApp() -> Dvc.step(); else -> super.getDeviceVolume() }
+    override fun isDeviceMuted(): Boolean = when { DacVolume.on() -> DacVolume.step() == 0; Dvc.keysToApp() -> Dvc.step() == 0; else -> super.isDeviceMuted() }
+    private fun setVol(v: Int): Boolean = when { DacVolume.on() -> { DacVolume.setStep(v); true }; Dvc.keysToApp() -> { Dvc.setStep(v); true }; else -> false }
     private fun stepNow(): Int = if (DacVolume.on()) DacVolume.step() else Dvc.step()
     override fun setDeviceVolume(volume: Int, flags: Int) { if (!setVol(volume)) super.setDeviceVolume(volume, flags) }
     @Deprecated("Deprecated in Java") override fun setDeviceVolume(volume: Int) { if (!setVol(volume)) @Suppress("DEPRECATION") super.setDeviceVolume(volume) }
@@ -110,7 +110,7 @@ class NotifPlayer(player: Player) : ForwardingPlayer(player) {
         Player.COMMAND_GET_DEVICE_VOLUME, Player.COMMAND_SET_DEVICE_VOLUME, Player.COMMAND_SET_DEVICE_VOLUME_WITH_FLAGS,
         Player.COMMAND_ADJUST_DEVICE_VOLUME, Player.COMMAND_ADJUST_DEVICE_VOLUME_WITH_FLAGS,
     )
-    private fun ownVolume() = Dvc.on() || DacVolume.on()
+    private fun ownVolume() = Dvc.keysToApp() || DacVolume.on()
     override fun getAvailableCommands(): Player.Commands =
         if (ownVolume()) super.getAvailableCommands().buildUpon().addAll(*volumeCommands.toIntArray()).build() else super.getAvailableCommands()
     override fun isCommandAvailable(command: Int): Boolean = (ownVolume() && command in volumeCommands) || super.isCommandAvailable(command)
