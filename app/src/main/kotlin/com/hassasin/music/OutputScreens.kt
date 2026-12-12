@@ -113,6 +113,7 @@ fun OutputScreen(nav: Nav, sheet: Boolean = false) {
                         modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { more = !more }.padding(horizontal = 6.dp, vertical = 6.dp),
                     )
                     if (more) Outputs.shown().filter { it.more }.forEach { m -> OutputChoice(m, s.output == m.key) { Playback.setOutput(m.key) } }
+                    TakeoverCard()
                 }
             }
             item {

@@ -77,7 +77,7 @@ class NotifPlayer(player: Player) : ForwardingPlayer(player) {
     // the app volume (also with the screen off) while Android's own media volume stays at maximum.
     override fun getDeviceInfo(): androidx.media3.common.DeviceInfo = when {
         DacVolume.on() -> androidx.media3.common.DeviceInfo.Builder(androidx.media3.common.DeviceInfo.PLAYBACK_TYPE_REMOTE).setMinVolume(0).setMaxVolume(DacVolume.steps()).build()
-        Dvc.on() -> androidx.media3.common.DeviceInfo.Builder(androidx.media3.common.DeviceInfo.PLAYBACK_TYPE_REMOTE).setMinVolume(0).setMaxVolume(Dvc.STEPS).build()
+        Dvc.on() -> androidx.media3.common.DeviceInfo.Builder(androidx.media3.common.DeviceInfo.PLAYBACK_TYPE_REMOTE).setMinVolume(0).setMaxVolume(Dvc.top()).build()
         else -> super.getDeviceInfo()
     }
     override fun getDeviceVolume(): Int = when { DacVolume.on() -> DacVolume.step(); Dvc.on() -> Dvc.step(); else -> super.getDeviceVolume() }
@@ -91,6 +91,14 @@ class NotifPlayer(player: Player) : ForwardingPlayer(player) {
     @Deprecated("Deprecated in Java") override fun increaseDeviceVolume() { if (!setVol(stepNow() + 1)) @Suppress("DEPRECATION") super.increaseDeviceVolume() }
     @Deprecated("Deprecated in Java") override fun decreaseDeviceVolume() { if (!setVol(stepNow() - 1)) @Suppress("DEPRECATION") super.decreaseDeviceVolume() }
     override fun setDeviceMuted(muted: Boolean, flags: Int) { if (!setVol(if (muted) 0 else if (DacVolume.on()) DacVolume.steps() / 2 else 20)) super.setDeviceMuted(muted, flags) }
+
+    // Takeover: the card's buttons press the other app's buttons.
+    override fun play() { if (!(Takeover.active && Takeover.control("play"))) super.play() }
+    override fun pause() { if (!(Takeover.active && Takeover.control("pause"))) super.pause() }
+    override fun seekToNext() { if (!(Takeover.active && Takeover.control("next"))) super.seekToNext() }
+    override fun seekToPrevious() { if (!(Takeover.active && Takeover.control("previous"))) super.seekToPrevious() }
+    override fun seekToNextMediaItem() { if (!(Takeover.active && Takeover.control("next"))) super.seekToNextMediaItem() }
+    override fun seekToPreviousMediaItem() { if (!(Takeover.active && Takeover.control("previous"))) super.seekToPreviousMediaItem() }
 
     private val volumeCommands = listOf(
         Player.COMMAND_GET_DEVICE_VOLUME, Player.COMMAND_SET_DEVICE_VOLUME, Player.COMMAND_SET_DEVICE_VOLUME_WITH_FLAGS,

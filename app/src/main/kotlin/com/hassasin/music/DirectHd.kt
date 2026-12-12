@@ -177,7 +177,7 @@ class NativeDirectSession private constructor() : DirectOut {
 
     override fun startAt(hz: Int): Boolean {
         release()
-        var h = DirectHdNative.open(hz, hz / 2)   // half a second: the player starts once a quarter is waiting
+        var h = DirectHdNative.open(hz, hz * SoftGain.AHEAD_MS / 1000)   // small: its size is the volume knob's delay
         if (h == 0L) return false
         // The direct output takes one stream: right after the last song's stream (or another app's) it can still be
         // busy, and Android then mixes this one (amber in the chain, and quieter: the mixer applies the volume
@@ -187,7 +187,7 @@ class NativeDirectSession private constructor() : DirectOut {
             DirectHdNative.close(h)
             SystemClock.sleep(300)
             tries++
-            h = DirectHdNative.open(hz, hz / 2)
+            h = DirectHdNative.open(hz, hz * SoftGain.AHEAD_MS / 1000)
             if (h == 0L) return false
         }
         if (tries > 0) android.util.Log.i("DirectHD", "$hz Hz: ${if (DirectHdNative.isDirect(h)) "direct" else "still mixed"} after $tries retr${if (tries == 1) "y" else "ies"}")
@@ -211,8 +211,9 @@ class NativeDirectSession private constructor() : DirectOut {
 
     override fun write(data: ByteArray, offset: Int, length: Int): Int {
         if (handle == 0L) return -1
-        val src = soft.prepare(data, offset, length)
-        val n = DirectHdNative.write(handle, src, if (src === data) offset else 0, length)
+        val len = length
+        val src = soft.prepare(data, offset, len, outRate)
+        val n = DirectHdNative.write(handle, src, if (src === data) offset else 0, len)
         if (n > 0) { written += n / 8; soft.wrote(n / 8) }
         return n
     }
@@ -245,6 +246,7 @@ class NativeDirectSession private constructor() : DirectOut {
     }
 
     override fun close() = release()
+    override fun primeFrames(rate: Int) = SoftGain.prime(rate)
 
     override fun setVolumeDb(db: Double): Double {
         soft.set(db)

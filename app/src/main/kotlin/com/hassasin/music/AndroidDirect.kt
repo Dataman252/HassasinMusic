@@ -149,8 +149,10 @@ class AndroidDirectSession private constructor() : DirectOut {
         if (min <= 0) return false
         val t = runCatching {
             AudioTrack.Builder().setAudioAttributes(attrs()).setAudioFormat(format(hz))
-                // At least half a second: the player starts once a quarter of a second is waiting.
-                .setBufferSizeInBytes(maxOf(min, hz * 8 / 2))
+                // Small (150 ms): the app's volume is applied as sound enters this buffer, so its size is the
+                // knob's delay. Android starts a direct stream only once its buffer is full, so the buffer itself
+                // must be small (capping how much is written into a big one leaves it silent).
+                .setBufferSizeInBytes(maxOf(min, hz * 8 * SoftGain.AHEAD_MS / 1000))
                 .setTransferMode(AudioTrack.MODE_STREAM).build()
         }.getOrNull() ?: return false
         if (t.state != AudioTrack.STATE_INITIALIZED) { t.release(); return false }
@@ -176,8 +178,9 @@ class AndroidDirectSession private constructor() : DirectOut {
 
     override fun write(data: ByteArray, offset: Int, length: Int): Int {
         val t = track ?: return -1
-        val src = soft.prepare(data, offset, length)
-        val n = t.write(src, if (src === data) offset else 0, length, AudioTrack.WRITE_NON_BLOCKING)
+        val len = length
+        val src = soft.prepare(data, offset, len, outRate)
+        val n = t.write(src, if (src === data) offset else 0, len, AudioTrack.WRITE_NON_BLOCKING)
         if (n > 0) { written += n / 8; soft.wrote(n / 8) }
         return n
     }
@@ -206,6 +209,7 @@ class AndroidDirectSession private constructor() : DirectOut {
     }
 
     override fun close() = release()
+    override fun primeFrames(rate: Int) = SoftGain.prime(rate)
 
     override fun setVolumeDb(db: Double): Double {
         soft.set(db)
@@ -225,31 +229,61 @@ internal class SoftGain {
     private var buf = ByteArray(0)
     private val ramp = 2048.0
 
+    companion object {
+        /**
+         * How much sound is kept queued ahead of the speaker: the app's volume is applied as sound enters the
+         * queue, so this is how long a turn of the knob takes to be heard. The outputs are opened with a buffer
+         * this size (a half-second buffer made the knob lag); 150 ms still rides out a busy moment.
+         */
+        const val AHEAD_MS = 150
+        /** The limiter's ceiling: −0.3 dBFS. */
+        private const val CEILING = 2147483647.0 * 0.966
+        fun prime(rate: Int) = rate * AHEAD_MS * 4 / 5 / 1000
+    }
+
     fun set(db: Double) { target = if (db <= -119.0) 0.0 else Math.pow(10.0, db / 20.0).coerceIn(0.0, 1.0) }
 
+    /** The limiter's own gain (1 = not limiting): drops at once on a peak, comes back over about 150 ms. */
+    private var lim = 1.0
+    private var boostFor = Double.NaN
+    private var boostLin = 1.0
+
     /** The bytes to write: [data] itself at full volume, otherwise a scaled copy (starting at 0). */
-    fun prepare(data: ByteArray, offset: Int, length: Int): ByteArray {
-        val t = target
-        if (t == 1.0 && now == 1.0) return data
+    fun prepare(data: ByteArray, offset: Int, length: Int, rate: Int = 48000): ByteArray {
+        // Volume Boost (above 100%) multiplies the volume; the limiter below keeps the peaks under full scale.
+        val bdb = Dvc.boostDb()
+        if (bdb != boostFor) { boostFor = bdb; boostLin = Math.pow(10.0, bdb / 20.0) }
+        val t = if (target == 0.0) 0.0 else target * boostLin
+        if (t == 1.0 && now == 1.0) { lim = 1.0; return data }
         if (buf.size < length) buf = ByteArray(length)
         if (t == 0.0 && now == 0.0) { java.util.Arrays.fill(buf, 0, length, 0); return buf }
         var i = 0
+        val boosting = t > 1.0 || now > 1.0 || lim < 1.0
+        val release = 1.0 - Math.exp(-1.0 / (0.15 * rate.coerceAtLeast(8000)))
         for (f in 0 until length / 8) {
             val g = now + (t - now) * minOf(1.0, f / ramp)
-            repeat(2) {
-                val o = offset + i
-                val v = (data[o].toInt() and 0xFF) or ((data[o + 1].toInt() and 0xFF) shl 8) or ((data[o + 2].toInt() and 0xFF) shl 16) or (data[o + 3].toInt() shl 24)
-                val w = Math.round(v * g).toInt()
-                buf[i] = w.toByte(); buf[i + 1] = (w shr 8).toByte(); buf[i + 2] = (w shr 16).toByte(); buf[i + 3] = (w shr 24).toByte()
-                i += 4
+            val o = offset + i
+            var l = ((data[o].toInt() and 0xFF) or ((data[o + 1].toInt() and 0xFF) shl 8) or ((data[o + 2].toInt() and 0xFF) shl 16) or (data[o + 3].toInt() shl 24)) * g
+            var r = ((data[o + 4].toInt() and 0xFF) or ((data[o + 5].toInt() and 0xFF) shl 8) or ((data[o + 6].toInt() and 0xFF) shl 16) or (data[o + 7].toInt() shl 24)) * g
+            if (boosting) {
+                // Limiter (both channels together, so the stereo image stays): a peak above −0.3 dBFS turns the
+                // gain down at once, just enough; then it eases back. Never a hard clip.
+                val peak = maxOf(Math.abs(l), Math.abs(r)) * lim
+                lim = if (peak > CEILING) lim * CEILING / peak else lim + (1.0 - lim) * release
+                l *= lim; r *= lim
             }
+            val wl = Math.round(l).coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
+            val wr = Math.round(r).coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
+            buf[i] = wl.toByte(); buf[i + 1] = (wl shr 8).toByte(); buf[i + 2] = (wl shr 16).toByte(); buf[i + 3] = (wl shr 24).toByte()
+            buf[i + 4] = wr.toByte(); buf[i + 5] = (wr shr 8).toByte(); buf[i + 6] = (wr shr 16).toByte(); buf[i + 7] = (wr shr 24).toByte()
+            i += 8
         }
         return buf
     }
 
     /** [frames] of the prepared bytes reached the output: the ramp moves on by that much. */
     fun wrote(frames: Int) {
-        val t = target
+        val t = if (target == 0.0) 0.0 else target * boostLin
         now = if (frames >= ramp) t else now + (t - now) * (frames / ramp)
         if (Math.abs(now - t) < 1e-6) now = t
     }

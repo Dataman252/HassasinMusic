@@ -416,7 +416,7 @@ private fun VolumeHud(shownAt: Long) {
                     Text("Volume", style = body(13.sp, FontWeight.Bold, C.TextHi))
                     Spacer(Modifier.width(10.dp))
                     Box(Modifier.width(120.dp).height(6.dp).background(Color.White.copy(alpha = 0.12f), RoundedCornerShape(3.dp))) {
-                        Box(Modifier.fillMaxWidth(s.dvcStep / Dvc.STEPS.toFloat()).height(6.dp).background(C.Amber, RoundedCornerShape(3.dp)))
+                        Box(Modifier.fillMaxWidth((Dvc.step() / Dvc.top().toFloat()).coerceIn(0f, 1f)).height(6.dp).background(if (Dvc.boostDb() > 0) C.Limit else C.Amber, RoundedCornerShape(3.dp)))
                     }
                     Spacer(Modifier.width(10.dp))
                     Text(Dvc.label(), style = mono(13.sp, FontWeight.Bold, C.AmberLight))

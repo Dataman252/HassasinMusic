@@ -95,7 +95,7 @@ object VolumeTwist {
 
     private fun readSteps(): Int = when {
         DacVolume.on() -> DacVolume.steps()
-        Dvc.on() -> Dvc.STEPS
+        Dvc.on() -> Dvc.top()
         else -> runCatching { am().getStreamMaxVolume(AudioManager.STREAM_MUSIC) }.getOrDefault(15).coerceAtLeast(1)
     }
 
@@ -117,11 +117,13 @@ object VolumeTwist {
     fun detail(): String = when {
         DacVolume.on() -> "USB DAC · %.0f dB".format(AppState.settings.value.dacVolumeDb)
         cur <= 0 -> "Muted"
-        Dvc.on() -> "step $cur / $max · %.0f dB".format(Dvc.db(cur))
+        Dvc.on() && Dvc.boostDb(cur) > 0 -> "Boost +%.0f dB · limiter keeps it from clipping".format(Dvc.boostDb(cur))
+        Dvc.on() -> "step $cur / ${Dvc.STEPS} · %.0f dB".format(Dvc.db(cur))
         else -> "step $cur / $max · Android volume"
     }
 
-    fun percent(): Int = (cur * 100f / max).roundToInt().coerceIn(0, 100)
+    /** Above 100 with Volume Boost. */
+    fun percent(): Int = if (!DacVolume.on() && Dvc.on()) Dvc.percent(cur) else (cur * 100f / max).roundToInt().coerceIn(0, 100)
 
     /** The knob's position for drawing: the step plus how far the fingers are towards the next one. */
     fun level(): Float = ((cur + frac) / max).coerceIn(0f, 1f)
@@ -226,7 +228,13 @@ private val Knurl = List(121) { if (it % 2 == 0) Color(0xFF9BA1AA) else Color(0x
 /** The steel knob that appears while two fingers twist; drawn above every screen, in every look. */
 @Composable
 fun VolumeKnobLayer() {
-    val accent = C.Amber
+    // Past 100% (Volume Boost) the knob glows red: louder than the music itself, held by the limiter.
+    val app = !DacVolume.on() && Dvc.on()
+    val boosting = app && VolumeTwist.cur > Dvc.STEPS
+    val accent by androidx.compose.animation.animateColorAsState(if (boosting) C.Limit else C.Amber, tween(220), label = "knob")
+    val lit by androidx.compose.animation.animateColorAsState(if (boosting) Color(0xFFFFB4A8) else C.AmberLight, tween(220), label = "knobLit")
+    // Where 100% sits on the ring (marks past it are the Boost range).
+    val boostFrom = if (app && Dvc.top() > Dvc.STEPS) Dvc.STEPS.toFloat() / Dvc.top() else 2f
     AnimatedVisibility(VolumeTwist.shown, enter = fadeIn(tween(90)) + scaleIn(tween(160), initialScale = 0.92f), exit = fadeOut(tween(90))) {
         Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0x8C05060C), Color(0xF205060C)), radius = 1400f))) {
             Column(Modifier.fillMaxSize().statusBarsPadding().padding(top = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -244,7 +252,7 @@ fun VolumeKnobLayer() {
                 )
                 Text(VolumeTwist.detail(), style = mono(13.sp, FontWeight.Medium, C.TextHi.copy(alpha = 0.85f)))
                 Spacer(Modifier.height(26.dp))
-                Knob({ VolumeTwist.level() }, accent, C.AmberLight, Modifier.size(320.dp))
+                Knob({ VolumeTwist.level() }, accent, lit, boostFrom, Modifier.size(320.dp))
                 Spacer(Modifier.height(10.dp))
                 Row(Modifier.fillMaxWidth().padding(horizontal = 36.dp)) {
                     Text("↺ QUIETER", style = mono(11.sp, FontWeight.Bold, C.TextLow), modifier = Modifier.weight(1f))
@@ -258,7 +266,7 @@ fun VolumeKnobLayer() {
 }
 
 @Composable
-private fun Knob(level: () -> Float, accent: Color, lit: Color, modifier: Modifier) {
+private fun Knob(level: () -> Float, accent: Color, lit: Color, boostFrom: Float, modifier: Modifier) {
     Canvas(modifier) {
         val v = level()
         val c = center
@@ -284,11 +292,13 @@ private fun Knob(level: () -> Float, accent: Color, lit: Color, modifier: Modifi
             val p0 = Offset(c.x + r0 * cos(a).toFloat(), c.y + r0 * sin(a).toFloat())
             val p1 = Offset(c.x + r1 * cos(a).toFloat(), c.y + r1 * sin(a).toFloat())
             val isLit = v > 0f && i <= (v * marks + 0.001f)
+            val boostMark = i.toFloat() / marks > boostFrom + 0.001f
             if (isLit) {
-                drawLine(accent.copy(alpha = 0.25f + 0.35f * v), p0, p1, strokeWidth = 9.dp.toPx(), cap = StrokeCap.Round)
-                drawLine(lit, p0, p1, strokeWidth = 3.5.dp.toPx(), cap = StrokeCap.Round)
+                drawLine((if (boostMark) C.Limit else accent).copy(alpha = 0.25f + 0.35f * v), p0, p1, strokeWidth = 9.dp.toPx(), cap = StrokeCap.Round)
+                drawLine(if (boostMark) Color(0xFFFFB4A8) else lit, p0, p1, strokeWidth = 3.5.dp.toPx(), cap = StrokeCap.Round)
             } else {
-                drawLine(Color(0xFF1A1614), p0, p1, strokeWidth = 3.5.dp.toPx(), cap = StrokeCap.Round)
+                // The Boost range shows a faint red even when off, so you can see where 100% ends.
+                drawLine(if (boostMark) Color(0xFF3A1714) else Color(0xFF1A1614), p0, p1, strokeWidth = 3.5.dp.toPx(), cap = StrokeCap.Round)
             }
         }
         // Recessed well.

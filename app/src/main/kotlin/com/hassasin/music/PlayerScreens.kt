@@ -91,7 +91,9 @@ fun PlayerScreen(nav: Nav) {
     val context = LocalContext.current
     val t = st.current
     val album = albumOf(t)
-    val art = rememberArtBitmap(album)
+    val libArt = rememberArtBitmap(album)
+    val takeoverArt by Takeover.art.collectAsState()
+    val art = if (Takeover.isTakeover(t)) takeoverArt else libArt
     val glowTarget = remember(art) { art?.let { glowColor(it) } ?: Look.tint }
     val glowAnim = animateColorAsState(glowTarget, tween(700), label = "glow")
     // While a cover is swiped (or glides to the next song) the colour moves with it, frame by frame.
@@ -110,6 +112,7 @@ fun PlayerScreen(nav: Nav) {
                 }
                 return@Column
             }
+            if (Takeover.isTakeover(t)) TakeoverChip(Modifier.align(Alignment.CenterHorizontally).padding(top = 6.dp))
             // 2. The cover, as large as the free space allows; it cross-fades between songs.
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
                 val side = minOf(maxWidth, maxHeight)
@@ -273,6 +276,9 @@ private fun ToolBar(nav: Nav, s: AppSettings, st: PlayState) {
         else -> sound.autoEq!!.name.substringBefore(" (")
     }
     val next = (st.queue.size - st.index - 1).coerceAtLeast(0)
+    val takeoverOn by Takeover.on.collectAsState()
+    val takeoverFrom by Takeover.source.collectAsState()
+    val takeover = rememberTakeoverToggle()
     val shape = RoundedCornerShape(22.dp)
     Row(
         Modifier.fillMaxWidth().height(60.dp)
@@ -283,7 +289,9 @@ private fun ToolBar(nav: Nav, s: AppSettings, st: PlayState) {
         listOf(
             Triple("Lyrics", I.Lyrics, if (s.lyricsHinglish) "Hinglish" else "Synced") to { nav.go(Route.Lyrics) },
             Triple("Sound", I.Eq, soundState) to { nav.go(Route.Sound(0)) },
-            Triple("Queue", I.Queue, if (next == 0) "Last song" else "$next next") to { nav.go(Route.Queue) },
+            Triple("Queue", I.Queue, if (Takeover.active) "Live" else if (next == 0) "Last song" else "$next next") to { nav.go(Route.Queue) },
+            // Other apps' sound through Hassasin: one tap on (Android asks first) or off.
+            Triple("Takeover", I.Takeover, if (takeoverOn) takeoverFrom.ifBlank { "On" } else "Off") to { takeover(!takeoverOn) },
         ).forEach { (info, go) ->
             val (label, icon, value) = info
             Row(
@@ -293,7 +301,7 @@ private fun ToolBar(nav: Nav, s: AppSettings, st: PlayState) {
                 Ico(icon, C.TextHi, 18.dp)
                 Spacer(Modifier.width(8.dp))
                 Column {
-                    Text(label, style = body(12.sp, FontWeight.Bold, C.TextHi))
+                    Text(label, style = body(12.sp, FontWeight.Bold, C.TextHi), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(value, style = body(10.sp, FontWeight.SemiBold, if (value == "Off") C.TextLow else C.AmberText), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }

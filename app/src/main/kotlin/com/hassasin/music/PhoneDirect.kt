@@ -31,6 +31,8 @@ interface DirectOut {
     fun flush()
     fun close()
     fun setVolumeDb(db: Double): Double?
+    /** Sound plays once this much is waiting after a start or seek (a quarter of a second unless the output says less). */
+    fun primeFrames(rate: Int): Int = rate / 4
 }
 
 object PhoneDirectNative {

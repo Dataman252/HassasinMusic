@@ -23,16 +23,31 @@ object Dvc {
      */
     fun forced(): Boolean = UsbLive.active && (UsbLive.kind == "android" || UsbLive.kind == "phone")
 
-    fun step(): Int = AppState.settings.value.dvcStep.coerceIn(0, STEPS)
+    /** Steps above 100%: Volume Boost, up to +12 dB, with a limiter so it never clips. */
+    const val BOOST_STEPS = 6
 
-    /** The app volume in dB: 0 at the top step, −60 dB at step 1, silence at 0. */
-    fun db(step: Int = step()): Double = if (step <= 0) -120.0 else -(STEPS - step) * DB_PER_STEP
+    /** Boost needs the app's own sample path (the phone's direct outputs), where the limiter runs. */
+    fun boostOk(): Boolean = forced()
+
+    /** The highest step: 30 (100%), or 36 (+12 dB) where Boost works. */
+    fun top(): Int = if (boostOk()) STEPS + BOOST_STEPS else STEPS
+
+    fun step(): Int = AppState.settings.value.dvcStep.coerceIn(0, top())
+
+    /** The app volume in dB, up to 100%: 0 at step 30, −58 dB at step 1, silence at 0. Boost comes on top ([boostDb]). */
+    fun db(step: Int = step()): Double = if (step <= 0) -120.0 else -(STEPS - minOf(step, STEPS)) * DB_PER_STEP
+
+    /** Volume Boost in dB (steps above 100%). */
+    fun boostDb(step: Int = step()): Double = if (boostOk()) maxOf(0, step - STEPS) * DB_PER_STEP else 0.0
+
+    /** 0..120: the volume as a percentage (above 100 = Boost). */
+    fun percent(step: Int = step()): Int = step * 100 / STEPS
 
     /** Linear gain the player applies (1 when DVC is off). */
     fun gain(): Float = if (!on()) 1f else 10.0.pow(db() / 20.0).toFloat()
 
     fun setStep(s: Int) {
-        val v = s.coerceIn(0, STEPS)
+        val v = s.coerceIn(0, top())
         if (v == step()) return
         AppState.update { it.copy(dvcStep = v) }
         applyNow()
@@ -54,5 +69,9 @@ object Dvc {
         applyNow()
     }
 
-    fun label(): String = if (step() <= 0) "Muted" else "%.0f dB".format(db())
+    fun label(): String = when {
+        step() <= 0 -> "Muted"
+        boostDb() > 0 -> "Boost +%.0f dB".format(boostDb())
+        else -> "%.0f dB".format(db())
+    }
 }

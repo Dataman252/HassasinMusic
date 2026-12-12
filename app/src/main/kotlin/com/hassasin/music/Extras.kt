@@ -130,6 +130,13 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.25.0" to listOf(
+            "New: Takeover (Output › Takeover). YouTube, YouTube Music and other apps play through Hassasin: its output (Hi-Res Direct, USB DAC), sound settings and volume knob. Your own queue comes back when you stop. Allow notification access to see the song and cover and to control the other app from Hassasin",
+            "Takeover has its own button on the player, next to Lyrics, Sound and Queue: one tap turns it on or off",
+            "New: Volume Boost on Hi-Res Direct. The volume goes past 100%, up to 120% (+12 dB), and a limiter turns down only the loudest peaks so it never clips. The knob glows red while boosting. At 100% and below the sound is untouched",
+            "The volume knob on Hi-Res Direct answers within about 0.15 s (it waited for half a second of queued sound before)",
+            "Fixed: in 0.24.1 Hi-Res Direct could stay silent and pause again and again on some phones",
+        ),
         "0.24.1" to listOf(
             "Pinch is smooth now: the list follows your fingers exactly, frame by frame, and after you let go it glides slowly and evenly to the new size (or back)",
             "Your place in the list stays put when the size changes",

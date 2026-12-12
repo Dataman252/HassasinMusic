@@ -433,7 +433,7 @@ class UsbAudioSink(
         }
         drainPending()
         session?.let { s ->
-            if (!primed && s.ringFrames() >= rate / 4) {
+            if (!primed && s.ringFrames() >= s.primeFrames(rate)) {
                 primed = true
                 if (wantPlay) s.setPaused(false)
             }

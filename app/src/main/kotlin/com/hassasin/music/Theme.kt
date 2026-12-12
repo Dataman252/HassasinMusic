@@ -262,6 +262,8 @@ object I {
     const val Playlist = "M3 6h12M3 12h12M3 18h8M17 18V8l4-2"
     const val Chart = "M4 20V10M10 20V4M16 20v-7M22 20H2"
     const val Clock = "M12 7v5l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z"
+    /** Takeover: sound from outside coming into the app (an arrow into a box). */
+    const val Takeover = "M21 3l-9 9M12 6v6h6M9 5H5v14h14v-4"
     const val Plug = "M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"
     const val Library = "M4 4h4v16H4zM10 4h4v16h-4zM16 5l4 1-3 14-4-1z"
     const val Disc = "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM10 8l6 4-6 4z"

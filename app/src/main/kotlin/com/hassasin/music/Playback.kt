@@ -120,6 +120,9 @@ object Playback {
     val state: StateFlow<PlayState> = _state
 
     private var queue: List<Track> = emptyList()
+    private val musicAttrs = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
+    /** Your queue, kept while Takeover plays (songs, index, position). */
+    private var beforeTakeover: Triple<List<Track>, Int, Long>? = null
     private var effectsConfigured: Boolean? = null
     private var rebuildsForTrack = 0
     private var lastTrackId = -1L
@@ -136,7 +139,12 @@ object Playback {
                 androidx.media3.extractor.DefaultExtractorsFactory().createExtractors().filter { it !is androidx.media3.extractor.flac.FlacExtractor }
         }
         player = ExoPlayer.Builder(appContext, MusicRenderersFactory(appContext))
-            .setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(appContext, extractors))
+            .setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(TakeoverAwareDataSourceFactory(appContext), extractors))
+            // Takeover's live stream starts after 0.15 s instead of a second, so it lags the other app as little as possible.
+            .setLoadControl(object : androidx.media3.exoplayer.DefaultLoadControl() {
+                override fun shouldStartPlayback(parameters: androidx.media3.exoplayer.LoadControl.Parameters): Boolean =
+                    (Takeover.active && parameters.bufferedDurationUs >= 150_000) || super.shouldStartPlayback(parameters)
+            })
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
@@ -149,13 +157,19 @@ object Playback {
                 rebuildsForTrack = 0
                 // A play counts only after 30 s of listening (PlayCounter); a repeat starts afresh.
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) PlayCounter.restart()
-                current()?.let { AppState.findArtNow(it) }
-                AppState.fetchLyricsNow(listOfNotNull(current(), queue.getOrNull(player.nextMediaItemIndex)))
+                if (!Takeover.active) {
+                    current()?.let { AppState.findArtNow(it) }
+                    AppState.fetchLyricsNow(listOfNotNull(current(), queue.getOrNull(player.nextMediaItemIndex)))
+                }
                 publish()
                 saveResume()
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) { Viz.setPlaying(isPlaying); publish(); if (!isPlaying) saveResume() }
-            override fun onPlaybackStateChanged(playbackState: Int) { publish() }
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                // Takeover's stream has a length (about 3 hours): at its end it simply goes on.
+                if (playbackState == Player.STATE_ENDED && Takeover.active) { player.seekTo(0, 0); player.play() }
+                publish()
+            }
             override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) { publish() }
             override fun onRepeatModeChanged(repeatMode: Int) { publish() }
             override fun onPlayerError(error: PlaybackException) {
@@ -197,7 +211,7 @@ object Playback {
         player.shuffleModeEnabled = s.shuffle
         player.repeatMode = when (s.repeat) { 1 -> Player.REPEAT_MODE_ALL; 2 -> Player.REPEAT_MODE_ONE; else -> Player.REPEAT_MODE_OFF }
         // Four times a second with the screen on; once a second with it off (battery).
-        scope.launch { while (true) { tick(); SleepTimer.tick(); PlayCounter.tick(current(), player.isPlaying); stallCheck(); if (DacVolume.on() != dacVolumeShown || Dvc.on() != dvcShown) { dacVolumeShown = DacVolume.on(); dvcShown = Dvc.on(); Crossfade.apply(player); onDvcChanged() }; delay(if (Power.screenOn) 250 else 1000) } }
+        scope.launch { while (true) { tick(); SleepTimer.tick(); PlayCounter.tick(current()?.takeIf { !Takeover.isTakeover(it) }, player.isPlaying); stallCheck(); if (DacVolume.on() != dacVolumeShown || Dvc.on() != dvcShown) { dacVolumeShown = DacVolume.on(); dvcShown = Dvc.on(); Crossfade.apply(player); onDvcChanged() }; delay(if (Power.screenOn) 250 else 1000) } }
         scope.launch { while (true) { delay(1000); if (player.isPlaying) Reports.onPlaybackSecond(appContext) } }
         // Speed/pitch and ReplayGain follow their settings.
         scope.launch {
@@ -215,12 +229,57 @@ object Playback {
         .setMediaMetadata(
             MediaMetadata.Builder().setTitle(t.title).setArtist(t.artist).setAlbumTitle(t.album)
                 .setAlbumArtist(t.albumArtist).setTrackNumber(t.trackNo).setIsPlayable(true).setIsBrowsable(false)
-                .setArtworkUri(ArtProvider.uriFor(t.id)).build(),
+                .apply {
+                    if (Takeover.isTakeover(t)) Takeover.artBytes?.let { setArtworkData(it, MediaMetadata.PICTURE_TYPE_FRONT_COVER) }
+                    else setArtworkUri(ArtProvider.uriFor(t.id))
+                }.build(),
         )
         .build()
 
+    /** Takeover started: your queue is kept, the live stream plays (without taking audio focus from the other app). */
+    fun takeoverStart(t: Track) {
+        if (beforeTakeover == null) beforeTakeover = Triple(queue, player.currentMediaItemIndex, player.currentPosition.coerceAtLeast(0))
+        saveResume()
+        queue = listOf(t)
+        player.setAudioAttributes(musicAttrs, false)
+        player.setMediaItem(item(t))
+        player.prepare()
+        player.play()
+        publish()
+    }
+
+    /** The other app moved to another song: new title and cover, same stream. */
+    fun takeoverUpdate(t: Track) {
+        main.post {
+            if (!Takeover.active || queue.size != 1 || !Takeover.isTakeover(queue[0])) return@post
+            queue = listOf(t)
+            runCatching { player.replaceMediaItem(0, item(t)) }
+            publish()
+        }
+    }
+
+    /** Takeover ended: back to your own queue, paused where it was (or nothing, when a new song list follows). */
+    fun takeoverStop(restore: Boolean) {
+        player.setAudioAttributes(musicAttrs, true)
+        val b = beforeTakeover
+        beforeTakeover = null
+        // Paused: stop() alone keeps "play when ready", and the old song would start by itself.
+        player.pause()
+        player.stop()
+        if (restore && b != null && b.first.isNotEmpty()) {
+            queue = b.first
+            player.setMediaItems(b.first.map(::item), b.second.coerceIn(0, b.first.lastIndex), b.third)
+            player.prepare()
+        } else {
+            queue = emptyList()
+            player.clearMediaItems()
+        }
+        publish()
+    }
+
     fun playList(tracks: List<Track>, start: Int, shuffle: Boolean? = null) {
         if (tracks.isEmpty()) return
+        if (Takeover.active) Takeover.stop(restore = false)
         queue = tracks
         shuffle?.let { setShuffle(it) }
         player.setMediaItems(tracks.map(::item), start.coerceIn(0, tracks.lastIndex), 0)
@@ -273,14 +332,15 @@ object Playback {
     fun pauseForTimer() { main.post { player.pause(); Dvc.applyNow() } }
 
     fun toggle() {
+        if (Takeover.active && Takeover.control("toggle")) return
         if (player.playbackState == Player.STATE_IDLE) player.prepare()
         if (player.isPlaying) player.pause() else player.play()
     }
 
-    fun next() { if (player.hasNextMediaItem()) player.seekToNextMediaItem() }
+    fun next() { if (Takeover.active) { Takeover.control("next"); return }; if (player.hasNextMediaItem()) player.seekToNextMediaItem() }
 
     /** Back to the start of the track, or to the previous track in the first 3 seconds. */
-    fun previous() { if (player.currentPosition > 3000 || !player.hasPreviousMediaItem()) player.seekTo(0) else player.seekToPreviousMediaItem() }
+    fun previous() { if (Takeover.active) { Takeover.control("previous"); return }; if (player.currentPosition > 3000 || !player.hasPreviousMediaItem()) player.seekTo(0) else player.seekToPreviousMediaItem() }
 
     fun seekTo(ms: Long) = player.seekTo(ms)
 
@@ -517,7 +577,7 @@ object Playback {
 
     private fun saveResume() {
         lastSave = System.currentTimeMillis()
-        if (queue.isEmpty()) return
+        if (queue.isEmpty() || Takeover.active) return
         val r = Resume(queue.map { it.id }, player.currentMediaItemIndex, player.currentPosition)
         scope.launch(Dispatchers.IO) { runCatching { Store.save("resume.json", r) } }
     }
