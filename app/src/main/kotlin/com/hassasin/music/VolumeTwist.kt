@@ -96,20 +96,39 @@ object VolumeTwist {
     private fun readSteps(): Int = when {
         DacVolume.on() -> DacVolume.steps()
         Dvc.on() -> Dvc.top()
-        else -> runCatching { am().getStreamMaxVolume(AudioManager.STREAM_MUSIC) }.getOrDefault(15).coerceAtLeast(1)
+        else -> runCatching { am().getStreamMaxVolume(AudioManager.STREAM_MUSIC) }.getOrDefault(15).coerceAtLeast(1) +
+            (if (Dvc.phoneBoostOk()) Dvc.PHONE_BOOST_STEPS else 0)
+    }
+
+    /** The step that is 100% (past it: Volume Boost), or none. */
+    fun hundred(): Int = when {
+        DacVolume.on() -> Int.MAX_VALUE
+        Dvc.on() -> if (Dvc.boostOk()) Dvc.STEPS else Int.MAX_VALUE
+        Dvc.phoneBoostOk() -> runCatching { am().getStreamMaxVolume(AudioManager.STREAM_MUSIC) }.getOrDefault(15)
+        else -> Int.MAX_VALUE
     }
 
     private fun readStep(): Int = when {
         DacVolume.on() -> DacVolume.step()
         Dvc.on() -> Dvc.step()
-        else -> runCatching { am().getStreamVolume(AudioManager.STREAM_MUSIC) }.getOrDefault(0)
+        else -> runCatching {
+            val v = am().getStreamVolume(AudioManager.STREAM_MUSIC)
+            if (Dvc.phoneBoostOk() && v >= am().getStreamMaxVolume(AudioManager.STREAM_MUSIC)) v + AppState.settings.value.phoneBoost.coerceIn(0, Dvc.PHONE_BOOST_STEPS) else v
+        }.getOrDefault(0)
     }
 
     private fun apply(s: Int) {
         when {
             DacVolume.on() -> DacVolume.setStep(s)
             Dvc.on() -> Dvc.setStep(s)
-            else -> audioWorker.execute { runCatching { am().setStreamVolume(AudioManager.STREAM_MUSIC, s, 0) } }
+            else -> audioWorker.execute {
+                runCatching {
+                    val top = am().getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                    Dvc.setPhoneBoost(if (Dvc.phoneBoostOk()) s - top else 0)
+                    am().setStreamVolume(AudioManager.STREAM_MUSIC, s.coerceAtMost(top), 0)
+                    Dvc.mediaAtMax = s >= top
+                }
+            }
         }
     }
 
@@ -119,11 +138,16 @@ object VolumeTwist {
         cur <= 0 -> "Muted"
         Dvc.on() && Dvc.boostDb(cur) > 0 -> "Boost +%.0f dB · limiter keeps it from clipping".format(Dvc.boostDb(cur))
         Dvc.on() -> "step $cur / ${Dvc.STEPS} · %.0f dB".format(Dvc.db(cur))
-        else -> "step $cur / $max · Android volume"
+        cur > hundred() -> "Boost +%.0f dB · limiter keeps it from clipping".format((cur - hundred()) * Dvc.PHONE_BOOST_DB)
+        else -> "step $cur / ${minOf(max, hundred())} · Android volume"
     }
 
     /** Above 100 with Volume Boost. */
-    fun percent(): Int = if (!DacVolume.on() && Dvc.on()) Dvc.percent(cur) else (cur * 100f / max).roundToInt().coerceIn(0, 100)
+    fun percent(): Int = when {
+        !DacVolume.on() && Dvc.on() -> Dvc.percent(cur)
+        hundred() < Int.MAX_VALUE -> (cur * 100f / hundred()).roundToInt().coerceAtLeast(0)
+        else -> (cur * 100f / max).roundToInt().coerceIn(0, 100)
+    }
 
     /** The knob's position for drawing: the step plus how far the fingers are towards the next one. */
     fun level(): Float = ((cur + frac) / max).coerceIn(0f, 1f)
@@ -229,12 +253,12 @@ private val Knurl = List(121) { if (it % 2 == 0) Color(0xFF9BA1AA) else Color(0x
 @Composable
 fun VolumeKnobLayer() {
     // Past 100% (Volume Boost) the knob glows red: louder than the music itself, held by the limiter.
-    val app = !DacVolume.on() && Dvc.on()
-    val boosting = app && VolumeTwist.cur > Dvc.STEPS
+    val hundred = VolumeTwist.hundred()
+    val boosting = VolumeTwist.cur > hundred
     val accent by androidx.compose.animation.animateColorAsState(if (boosting) C.Limit else C.Amber, tween(220), label = "knob")
     val lit by androidx.compose.animation.animateColorAsState(if (boosting) Color(0xFFFFB4A8) else C.AmberLight, tween(220), label = "knobLit")
     // Where 100% sits on the ring (marks past it are the Boost range).
-    val boostFrom = if (app && Dvc.top() > Dvc.STEPS) Dvc.STEPS.toFloat() / Dvc.top() else 2f
+    val boostFrom = if (hundred < VolumeTwist.max) hundred.toFloat() / VolumeTwist.max else 2f
     AnimatedVisibility(VolumeTwist.shown, enter = fadeIn(tween(90)) + scaleIn(tween(160), initialScale = 0.92f), exit = fadeOut(tween(90))) {
         Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0x8C05060C), Color(0xF205060C)), radius = 1400f))) {
             Column(Modifier.fillMaxSize().statusBarsPadding().padding(top = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {

@@ -130,6 +130,10 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.25.5" to listOf(
+            "Volume Boost on the Phone output too: turn the volume knob past 100% (up to +12 dB). The app's sound engine adds the gain and its limiter keeps it from clipping; the knob glows red while boosting",
+            "With Android's volume: Boost starts above the maximum media volume (knob only; lowering the media volume turns Boost off). With the app volume: same 36 steps as Hi-Res Direct",
+        ),
         "0.25.4" to listOf(
             "Takeover: the other app's cover now shows on the Flow player too, with the Takeover bar above the song name",
             "Takeover: the seek bar waveform draws itself from the sound as the song plays",

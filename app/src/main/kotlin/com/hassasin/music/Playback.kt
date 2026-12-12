@@ -540,6 +540,8 @@ object Playback {
         } else if (inCall) normalSince = 0L
     }
 
+    private var lastBoostRebuild = 0L
+
     private fun tick() {
         if (!::player.isInitialized) return
         tickCount++
@@ -552,6 +554,17 @@ object Playback {
             effectsConfigured = effects
             rebuildAudio("effects ${if (effects) "on" else "off"}")
         } else effectsConfigured = effects
+        // Volume Boost on Android's mixer needs the sound engine in the chain: add it when Boost starts.
+        val am = appContext.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+        Dvc.mediaMax = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
+        Dvc.mediaAtMax = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) >= Dvc.mediaMax
+        // Media volume lowered (keys, slider): Boost off, so it does not come back by surprise at the top.
+        if (!Dvc.mediaAtMax && AppState.settings.value.phoneBoost > 0) Dvc.setPhoneBoost(0)
+        if (Dvc.mixerBoostDb() > 0 && !SoundEngine.mixerActive && player.mediaItemCount > 0 && player.playbackState == Player.STATE_READY &&
+            System.currentTimeMillis() - lastBoostRebuild > 3000) {
+            lastBoostRebuild = System.currentTimeMillis()
+            rebuildAudio("volume boost")
+        }
         publish()
         if (player.isPlaying && System.currentTimeMillis() - lastSave > 10_000) saveResume()
     }

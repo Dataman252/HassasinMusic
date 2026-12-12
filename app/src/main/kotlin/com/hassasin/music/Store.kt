@@ -88,6 +88,8 @@ data class AppSettings(
     val appResampler: Boolean = false,
     /** App volume step 0..30 (2 dB each, 30 = 0 dB). */
     val dvcStep: Int = 20,
+    /** Volume Boost steps above Android's maximum media volume, on the Phone output (0..3, 4 dB each). */
+    val phoneBoost: Int = 0,
     /** How the cover changes with the song: "slide", "fade", "zoom", "flip". */
     val coverAnim: String = "slide",
     /** Second line of the notification card: "quality" (artist · format · output), "lyrics" (the line sung now), "artist". */

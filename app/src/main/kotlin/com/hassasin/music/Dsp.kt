@@ -274,6 +274,10 @@ object SoundState {
  */
 @OptIn(UnstableApi::class)
 class SoundEngine(private val forUsb: Boolean) : BaseAudioProcessor() {
+    companion object {
+        /** The Android-output engine is in the chain (set when the sink configures it). */
+        @Volatile var mixerActive = false
+    }
 
     private var seenVersion = -1L
     private var filters: Array<Biquad> = emptyArray()
@@ -290,9 +294,10 @@ class SoundEngine(private val forUsb: Boolean) : BaseAudioProcessor() {
     private var rand = 12345L
 
     // Offload hands the compressed file to the phone's chip, so the app cannot process it: effects pause there.
-    fun wantsActive(): Boolean = Eq.anyEffect(SoundState.settings, forUsb) && (forUsb || AppState.settings.value.output != "offload")
+    fun wantsActive(): Boolean = (Eq.anyEffect(SoundState.settings, forUsb) || (!forUsb && Dvc.mixerBoostDb() > 0)) && (forUsb || AppState.settings.value.output != "offload")
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
+        if (!forUsb) mixerActive = wantsActive()
         if (!wantsActive()) return AudioProcessor.AudioFormat.NOT_SET
         val enc = inputAudioFormat.encoding
         if (inputAudioFormat.channelCount !in 1..2 ||
@@ -354,12 +359,17 @@ class SoundEngine(private val forUsb: Boolean) : BaseAudioProcessor() {
         val out = replaceOutputBuffer(frames * ch * outBytes).order(ByteOrder.LITTLE_ENDIAN)
         val inp = inputBuffer.order(ByteOrder.LITTLE_ENDIAN)
         val release = 1.0 - 1.0 / (0.08 * inputAudioFormat.sampleRate)
+        // Volume Boost on Android's mixer (Phone output): gain here, held under the ceiling by the limiter.
+        val boost = if (forUsb) 1.0 else 10.0.pow(Dvc.mixerBoostDb() / 20.0)
+        val pass = bypass && boost == 1.0
+        val gain = preGain * boost
+        val limit = limiter || boost > 1.0
         var over = 0.0
         for (f in 0 until frames) {
             var l = read(inp, enc)
             var r = if (ch == 2) read(inp, enc) else l
-            if (!bypass) {
-                l *= preGain; r *= preGain
+            if (!pass) {
+                l *= gain; r *= gain
                 for (b in filters) { l = b.process(l, 0); r = b.process(r, 1) }
                 fx?.let { it.process(l, r, fxOut); l = fxOut[0]; r = fxOut[1] }
                 if (width != 1.0 && ch == 2) {
@@ -369,7 +379,7 @@ class SoundEngine(private val forUsb: Boolean) : BaseAudioProcessor() {
                 l *= balL; r *= balR
                 val peak = max(abs(l), abs(r))
                 if (peak > over) over = peak
-                if (limiter) {
+                if (limit) {
                     val target = if (peak > ceiling) ceiling / peak else 1.0
                     env = if (target < env) target else env * release + (1 - release) * target
                     l *= env; r *= env
@@ -387,7 +397,7 @@ class SoundEngine(private val forUsb: Boolean) : BaseAudioProcessor() {
             }
         }
         out.flip()
-        if (over > 1.0) ClipMeter.report(over)
+        if (over > 1.0 && boost == 1.0) ClipMeter.report(over)
     }
 
     override fun onFlush() {

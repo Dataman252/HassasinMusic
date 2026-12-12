@@ -23,13 +23,38 @@ object Dvc {
      */
     fun forced(): Boolean = directOut() || (Takeover.active && Takeover.sideStream)
 
-    private fun directOut() = UsbLive.active && (UsbLive.kind == "android" || UsbLive.kind == "phone")
+    fun directOut() = UsbLive.active && (UsbLive.kind == "android" || UsbLive.kind == "phone")
 
     /** Steps above 100%: Volume Boost, up to +12 dB, with a limiter so it never clips. */
     const val BOOST_STEPS = 6
 
-    /** Boost needs the app's own sample path (the phone's direct outputs), where the limiter runs. */
-    fun boostOk(): Boolean = directOut()
+    /**
+     * Boost needs the app's own samples, where a limiter runs: the phone's direct outputs (SoftGain), or Android's
+     * mixer (Phone output) where the sound engine applies it. Not offload / chip FLAC (the chip decodes there).
+     */
+    fun boostOk(): Boolean = directOut() || (on() && mixerPath())
+
+    fun mixerPath(): Boolean = !UsbLive.active && AppState.settings.value.output !in setOf("offload", "chipflac")
+
+    /** With Android's own volume on the Phone output: Boost steps past its maximum (the knob only; keys stop at max). */
+    const val PHONE_BOOST_STEPS = 3
+    const val PHONE_BOOST_DB = 4.0
+    @Volatile var mediaMax = 15
+    @Volatile var mediaAtMax = false
+
+    fun phoneBoostOk(): Boolean = !on() && mixerPath() && !DacVolume.on()
+    fun phoneBoost(): Int = if (phoneBoostOk() && mediaAtMax) AppState.settings.value.phoneBoost.coerceIn(0, PHONE_BOOST_STEPS) else 0
+    fun setPhoneBoost(n: Int) {
+        val v = n.coerceIn(0, PHONE_BOOST_STEPS)
+        if (v != AppState.settings.value.phoneBoost) AppState.update { it.copy(phoneBoost = v) }
+    }
+
+    /** The Boost the sound engine applies on Android's mixer (0 on direct outputs, where SoftGain applies it). */
+    fun mixerBoostDb(): Double = when {
+        !mixerPath() -> 0.0
+        on() -> boostDb()
+        else -> phoneBoost() * PHONE_BOOST_DB
+    }
 
     /** The highest step: 30 (100%), or 36 (+12 dB) where Boost works. */
     fun top(): Int = if (boostOk()) STEPS + BOOST_STEPS else STEPS
