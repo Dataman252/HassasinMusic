@@ -88,6 +88,10 @@ object Takeover {
         private set
     /** Something the listener should do ("lower the media volume"), or null. */
     val note = MutableStateFlow<String?>(null)
+    /** The other app can still be heard by itself (Android's media volume is above 0): two copies at once. */
+    val loud = MutableStateFlow(false)
+    /** Notification access is missing: no song, cover or buttons for the other app. */
+    val noAccess = MutableStateFlow(false)
 
     @Volatile var active = false
         private set
@@ -171,7 +175,7 @@ object Takeover {
             main.removeCallbacks(drift)
             stopCapture()
             Sessions.stop()
-            source.value = ""; art.value = null; artBytes = null; note.value = null
+            source.value = ""; art.value = null; artBytes = null; note.value = null; loud.value = false; noAccess.value = false
             Playback.takeoverStop(restore)
             runCatching { ctx.stopService(Intent(ctx, TakeoverService::class.java)) }
         }
@@ -297,8 +301,32 @@ object Takeover {
                     Log.i(TAG, "delay ${ahead} ms: catching up")
                 }
             }
+            watch()
             main.postDelayed(this, 500)
         }
+    }
+
+    /** Twice a second: is the other app still heard by itself, and did notification access arrive? */
+    private fun watch() {
+        val am = ctx.getSystemService(AudioManager::class.java)
+        loud.value = ownPath() && am.getStreamVolume(AudioManager.STREAM_MUSIC) > 0
+        if (!loud.value && note.value?.startsWith("Lower") == true) note.value = null
+        val allowed = listenerAllowed(ctx)
+        noAccess.value = !allowed
+        if (allowed && !Sessions.running) Sessions.start(ctx)
+    }
+
+    private fun ownPath() = UsbLive.active && (UsbLive.kind == "usb" || UsbLive.kind == "android" || UsbLive.kind == "phone")
+
+    /** Android's volume panel, where Media can be slid to 0 (when the phone refuses the app's own request). */
+    fun openVolumePanel(context: Context) {
+        val i = if (Build.VERSION.SDK_INT >= 29) Intent(android.provider.Settings.Panel.ACTION_VOLUME) else Intent(android.provider.Settings.ACTION_SOUND_SETTINGS)
+        runCatching { context.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            .onFailure { runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_SOUND_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+    }
+
+    fun openAccess(context: Context) {
+        runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
 
     /**
@@ -307,17 +335,29 @@ object Takeover {
      */
     private fun quietOthers() {
         if (!active) return
-        val ownPath = UsbLive.active && (UsbLive.kind == "usb" || UsbLive.kind == "android" || UsbLive.kind == "phone")
-        if (!ownPath) {
+        if (!ownPath()) {
             note.value = "Pick Hi-Res Direct or a USB DAC above, or you will hear the other app twice."
             return
         }
         val am = ctx.getSystemService(AudioManager::class.java)
         runCatching { am.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0) }
-        if (am.getStreamVolume(AudioManager.STREAM_MUSIC) > 0) repeat(20) { runCatching { am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, 0) } }
-        note.value = if (am.getStreamVolume(AudioManager.STREAM_MUSIC) > 0)
-            "Lower the phone's media volume to 0 (Settings › Sound), so only Hassasin plays the other app."
-        else null
+        runCatching { am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0) }
+        // Some phones (vivo) refuse a jump to 0 but take single steps down, a moment apart.
+        var tries = 0
+        val step = object : Runnable {
+            override fun run() {
+                if (!active) return
+                val v = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+                if (v > 0 && tries++ < 20) {
+                    runCatching { am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, 0) }
+                    main.postDelayed(this, 150)
+                } else {
+                    note.value = if (v > 0) "Lower the phone's media volume to 0, so only Hassasin plays the other app." else null
+                    Log.i(TAG, "media volume now $v after $tries steps")
+                }
+            }
+        }
+        main.post(step)
     }
 
     // --- the other app's song and buttons ---
@@ -342,6 +382,7 @@ object Takeover {
 
     /** The other apps' media sessions (needs notification access): song, cover and buttons. */
     private object Sessions {
+        var running = false
         var controller: MediaController? = null
         var title = ""; var artist = ""
         private var msm: MediaSessionManager? = null
@@ -358,12 +399,14 @@ object Takeover {
             val cn = ComponentName(context, TakeoverListener::class.java)
             if (runCatching { m.addOnActiveSessionsChangedListener(changed, cn, main) }.isFailure) return
             msm = m
+            running = true
             main.post { pick() }
         }
 
         fun stop() {
             runCatching { msm?.removeOnActiveSessionsChangedListener(changed) }
             msm = null
+            running = false
             controller?.unregisterCallback(cb); controller = null
             title = ""; artist = ""
         }
@@ -547,15 +590,33 @@ fun TakeoverCard() {
     }
 }
 
-/** Player: "Takeover · YouTube Music", tap to stop. */
+/** Player: "Takeover · YouTube Music · Stop", plus what still needs doing (silence the other app, allow access). */
 @Composable
 fun TakeoverChip(modifier: Modifier = Modifier) {
     val src by Takeover.source.collectAsState()
+    val loud by Takeover.loud.collectAsState()
+    val noAccess by Takeover.noAccess.collectAsState()
+    val context = LocalContext.current
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            Modifier.clip(RoundedCornerShape(16.dp)).raised(RoundedCornerShape(16.dp)).clickable { Takeover.stop() }.padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Takeover${if (src.isNotBlank()) " · $src" else ""}", style = body(12.sp, FontWeight.Bold, C.AmberText))
+            Text("  ·  Stop", style = body(12.sp, color = C.TextMid))
+        }
+        if (loud) TakeoverAsk("${src.ifBlank { "The other app" }} still plays aloud too: slide Media to 0", "Silence") { Takeover.openVolumePanel(context) }
+        if (noAccess) TakeoverAsk("To see the song and cover and use the buttons, allow notification access", "Allow") { Takeover.openAccess(context) }
+    }
+}
+
+@Composable
+private fun TakeoverAsk(text: String, action: String, onClick: () -> Unit) {
     Row(
-        modifier.clip(RoundedCornerShape(16.dp)).raised(RoundedCornerShape(16.dp)).clickable { Takeover.stop() }.padding(horizontal = 12.dp, vertical = 6.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).raised(RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("Takeover${if (src.isNotBlank()) " · $src" else ""}", style = body(12.sp, FontWeight.Bold, C.AmberText))
-        Text("  ·  Stop", style = body(12.sp, color = C.TextMid))
+        Text(text, style = body(12.sp, color = C.WarnText), modifier = Modifier.weight(1f))
+        Text(action, style = body(13.sp, FontWeight.Bold, C.Warn), modifier = Modifier.padding(start = 10.dp))
     }
 }

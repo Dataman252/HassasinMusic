@@ -130,6 +130,11 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.25.1" to listOf(
+            "Takeover: when the other app can still be heard by itself (some phones refuse to lower media volume for an app), the player says so and its Silence button opens Android's volume panel to slide Media to 0",
+            "Takeover: the player offers notification access when it is missing; once allowed, the song, cover and buttons appear without starting Takeover again",
+            "Takeover lowers the media volume step by step, which more phones accept",
+        ),
         "0.25.0" to listOf(
             "New: Takeover (Output › Takeover). YouTube, YouTube Music and other apps play through Hassasin: its output (Hi-Res Direct, USB DAC), sound settings and volume knob. Your own queue comes back when you stop. Allow notification access to see the song and cover and to control the other app from Hassasin",
             "Takeover has its own button on the player, next to Lyrics, Sound and Queue: one tap turns it on or off",
