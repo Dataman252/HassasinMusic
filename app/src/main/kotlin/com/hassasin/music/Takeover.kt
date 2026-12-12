@@ -247,6 +247,33 @@ object Takeover {
 
     fun isTakeover(t: Track?) = t?.id == ID
 
+    /** The other app's package (for its streaming format). */
+    fun sourcePackage(): String? = Sessions.controller?.packageName
+
+    /**
+     * What the other app streams. Android does not tell other apps the codec, so this is what the service is known to
+     * send: [lossy] true = never lossless, false = can be lossless (depends on the user's plan and settings), null = unknown.
+     */
+    data class SourceFormat(val codec: String, val detail: String, val lossy: Boolean?)
+
+    fun sourceFormat(pkg: String?): SourceFormat {
+        val p = pkg.orEmpty().lowercase()
+        return when {
+            "youtube.music" in p || p.endsWith(".apps.youtube.music") -> SourceFormat("AAC/Opus", "Lossy: AAC or Opus, up to 256 kbps (YouTube Music never streams lossless)", true)
+            "youtube" in p -> SourceFormat("Opus/AAC", "Lossy: Opus about 130-160 kbps, or AAC 128 kbps (YouTube never streams lossless)", true)
+            "spotify" in p -> SourceFormat("Vorbis/AAC/FLAC", "Lossy Ogg Vorbis / AAC up to 320 kbps, or FLAC up to 24-bit/44.1 kHz with Spotify Lossless switched on", false)
+            "apple.android.music" in p -> SourceFormat("AAC/ALAC", "AAC 256 kbps, or ALAC lossless up to 24-bit/192 kHz when Lossless is switched on", false)
+            "amazon.mp3" in p || "amazon.music" in p -> SourceFormat("Opus/FLAC", "HD / Ultra HD FLAC up to 24-bit/192 kHz on lossless plans, else Opus/AAC", false)
+            "tidal" in p -> SourceFormat("FLAC/AAC", "FLAC up to 24-bit/192 kHz (Max), or AAC", false)
+            "qobuz" in p -> SourceFormat("FLAC", "FLAC up to 24-bit/192 kHz, or MP3 320 kbps", false)
+            "deezer" in p -> SourceFormat("MP3/FLAC", "MP3 128-320 kbps, or FLAC 16-bit/44.1 kHz on HiFi", false)
+            "soundcloud" in p -> SourceFormat("AAC/Opus", "Lossy: AAC 256 kbps (Go+) or Opus/MP3 about 128-160 kbps", true)
+            "jiosaavn" in p || "saavn" in p || "gaana" in p || "wynk" in p -> SourceFormat("AAC", "Lossy: AAC up to 320 kbps", true)
+            "netflix" in p || "primevideo" in p || "hotstar" in p || "disney" in p -> SourceFormat("AAC/E-AC-3", "Lossy video sound: AAC or Dolby Digital Plus", true)
+            else -> SourceFormat("", "Unknown: the app does not tell Android its format", null)
+        }
+    }
+
     // --- starting and stopping ---
 
     fun consentIntent(context: Context): Intent {

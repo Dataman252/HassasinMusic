@@ -474,7 +474,17 @@ object Playback {
 
     fun setOutput(mode: String) {
         outputSwitchedAt = android.os.SystemClock.elapsedRealtime()
-        AppState.update { it.copy(output = mode) }
+        // Each output keeps its own app volume: the phone's outputs differ in loudness (its speaker processing runs
+        // on the mixer path only), so the level set on one is wrong on the other. Back on an output = its old level.
+        val prev = AppState.settings.value.output
+        AppState.update {
+            if (prev == mode) it.copy(output = mode)
+            else {
+                val map = it.volByOutput + (prev to it.dvcStep)
+                it.copy(output = mode, volByOutput = map, dvcStep = map[mode] ?: it.dvcStep)
+            }
+        }
+        if (prev != mode) Dvc.applyNow()
         // The USB DAC chosen but the app may not use it yet: Android asks now (no re-plugging needed).
         if (mode == "usb" && ::appContext.isInitialized) UsbAccess.ask(appContext)
         if (!::player.isInitialized) return

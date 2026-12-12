@@ -808,9 +808,59 @@ private fun ArtistWithPath(t: Track, st: PlayState, settings: AppSettings, style
     }
 }
 
+/**
+ * Takeover: what really plays. The other app's own stream (its usual format; Android does not say), then what
+ * Hassasin receives: Android's mix at 48 kHz in 32-bit float. Never "Lossless" for a lossy source.
+ */
+@Composable
+private fun TakeoverQualityLine() {
+    val src by Takeover.source.collectAsState()
+    val pkg = Takeover.sourcePackage()
+    val f = remember(pkg) { Takeover.sourceFormat(pkg) }
+    var open by remember { mutableStateOf(false) }
+    Box {
+        val shape = RoundedCornerShape(999.dp)
+        Row(
+            Modifier.padding(top = 8.dp).height(26.dp)
+                .then(if (Look.soft) Modifier.recessed(shape) else Modifier.clip(shape).background(Color.Black.copy(alpha = 0.24f)).border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.18f), Color.White.copy(alpha = 0.05f))), shape))
+                .clip(shape).clickable { open = true }
+                .padding(start = 3.dp, end = 10.dp)
+                .semantics { contentDescription = "Quality: ${src.ifBlank { "other app" }}, ${f.detail}. Tap for details" },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val badge = when (f.lossy) { true -> "LOSSY"; false -> "STREAM"; null -> "LIVE" }
+            Box(
+                Modifier.height(20.dp).clip(shape).background(Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.10f)))).padding(horizontal = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) { Text(badge, style = mono(9.sp, FontWeight.Bold, C.TextHi).copy(letterSpacing = 0.8.sp)) }
+            val parts = listOfNotNull(f.codec.ifBlank { null } ?: src.ifBlank { null }, "${khz(Takeover.rate)} kHz", if (Takeover.float) "32-bit float" else "16-bit")
+            parts.forEachIndexed { i, part ->
+                if (i > 0) Box(Modifier.padding(horizontal = 7.dp).size(width = 1.dp, height = 10.dp).background(Color.White.copy(alpha = 0.20f)))
+                else Spacer(Modifier.width(8.dp))
+                Text(part, style = mono(11.sp, if (i == 0) FontWeight.Bold else FontWeight.Medium, if (i == 0) C.TextHi else C.TextHi.copy(alpha = 0.78f)), maxLines = 1)
+            }
+        }
+        DropdownMenu(
+            open, { open = false },
+            shape = RoundedCornerShape(22.dp),
+            containerColor = if (Look.soft) Color(0xE62B2D32) else Color(0xEB101119),
+            tonalElevation = 0.dp, shadowElevation = 18.dp,
+            border = androidx.compose.foundation.BorderStroke(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.04f)))),
+        ) {
+            Text("SOURCE", style = eyebrow(), modifier = Modifier.padding(start = 16.dp, top = 6.dp, bottom = 2.dp))
+            DetailRow("App", src.ifBlank { "Unknown" })
+            DetailRow("Its stream", f.detail)
+            Text("WHAT HASSASIN RECEIVES", style = eyebrow(), modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 2.dp))
+            DetailRow("Capture", "Android's mix of the app's sound: ${khz(Takeover.rate)} kHz, ${if (Takeover.float) "32-bit float" else "16-bit"}, stereo")
+            DetailRow("Note", "Android decodes the app's stream and mixes it at ${khz(Takeover.rate)} kHz before Hassasin gets it, so the quality can be no better than the app's stream. Hassasin then plays it with your output, volume and sound settings.")
+        }
+    }
+}
+
 /** "HI-RES | FLAC  24-bit  48 kHz  1,545 kbps" on one frosted strip; tap for every detail of the file. */
 @Composable
 fun QualityLine(t: Track) {
+    if (Takeover.isTakeover(t)) { TakeoverQualityLine(); return }
     val q by produceState<QualityInfo?>(null, t.id) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Quality.of(t) } }
     var open by remember { mutableStateOf(false) }
     val info = q ?: return

@@ -130,6 +130,10 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.25.7" to listOf(
+            "Each output remembers its own app volume: switch to Hi-Res Direct and back to Phone and each returns to the level you left it at (the outputs differ in loudness, so one level never fits both)",
+            "Takeover's quality strip shows what really plays: LOSSY for apps that never stream lossless (YouTube...), the app's usual format, and what Hassasin receives (Android's mix, 48 kHz, 32-bit float). It no longer says \"Lossless WAV\". Tap it for the details",
+        ),
         "0.25.6" to listOf(
             "Takeover lowers the media volume by itself, step by step, until the other app is silent (on phones that slow down an app's volume changes it takes a little while)",
             "Takeover: while the other app can still be heard, the volume keys lower the media volume (instant silence); after that they move Hassasin's volume again",
