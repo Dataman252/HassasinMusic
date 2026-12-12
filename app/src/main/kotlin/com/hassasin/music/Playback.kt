@@ -571,6 +571,7 @@ object Playback {
             effectsConfigured = effects
             rebuildAudio("effects ${if (effects) "on" else "off"}")
         } else effectsConfigured = effects
+        VolumeRestore.tick(appContext)
         // Volume Boost on Android's mixer needs the sound engine in the chain: add it when Boost starts.
         val am = appContext.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
         Dvc.mediaMax = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)

@@ -130,6 +130,11 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.25.8" to listOf(
+            "Takeover fix: the volume keys could lower Hassasin's own Takeover channel (alarm / assistant) to 0, leaving it silent. They now only ever lower the media volume",
+            "Takeover on the phone speaker plays on the alarm channel at full (set by the app, and put back to your level when Takeover stops). With headphones it uses the Assistant volume, and says so if that is turned down",
+            "Takeover does the volumes by itself: lowers the media volume until the other app is silent, and when you stop it, puts the media and Assistant volumes back where they were (a step every few seconds on phones that slow this down; finishes even after the app restarts)",
+        ),
         "0.25.7" to listOf(
             "Each output remembers its own app volume: switch to Hi-Res Direct and back to Phone and each returns to the level you left it at (the outputs differ in loudness, so one level never fits both)",
             "Takeover's quality strip shows what really plays: LOSSY for apps that never stream lossless (YouTube...), the app's usual format, and what Hassasin receives (Android's mix, 48 kHz, 32-bit float). It no longer says \"Lossless WAV\". Tap it for the details",

@@ -55,6 +55,10 @@ object NotifLine {
  */
 @OptIn(UnstableApi::class)
 class NotifPlayer(player: Player) : ForwardingPlayer(player) {
+    // Takeover on the Phone output plays on the Assistant channel; the session still says "music", so the volume
+    // keys move the media volume (silencing the other app), never Hassasin's own channel.
+    override fun getAudioAttributes(): androidx.media3.common.AudioAttributes =
+        if (Takeover.active && Takeover.sideStream) androidx.media3.common.AudioAttributes.DEFAULT else super.getAudioAttributes()
     private val listeners = CopyOnWriteArrayList<Player.Listener>()
     private val main = Handler(Looper.getMainLooper())
     @Volatile var line: String? = null

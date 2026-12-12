@@ -192,15 +192,51 @@ object Takeover {
     private fun frac(am: AudioManager, stream: Int) = runCatching { am.getStreamVolume(stream).toFloat() / am.getStreamMaxVolume(stream).coerceAtLeast(1) }.getOrDefault(0f)
 
     /** The louder of the two channels the media volume does not touch (alarms ring on the speaker too, so speaker only). */
+    /**
+     * Speaker: the alarm channel (the app may set the alarm volume; it is saved and put back when Takeover stops).
+     * Headphones: the Assistant channel (an alarm would also ring on the speaker). The app cannot change that volume.
+     */
+    @Suppress("UNUSED_PARAMETER")
     private fun pickUsage(am: AudioManager): Int =
-        if (speakerOnly() && frac(am, AudioManager.STREAM_ALARM) > frac(am, STREAM_ASSISTANT)) androidx.media3.common.C.USAGE_ALARM else androidx.media3.common.C.USAGE_ASSISTANT
+        if (speakerOnly()) androidx.media3.common.C.USAGE_ALARM else androidx.media3.common.C.USAGE_ASSISTANT
+
+    private var alarmBefore = -1
+
+    /** Alarm channel in use: the alarm volume to full (saved first, so it can be put back). */
+    private fun useAlarm(am: AudioManager, on: Boolean) {
+        if (on) {
+            if (alarmBefore < 0) alarmBefore = VolumeRestore.claim(ctx, AudioManager.STREAM_ALARM) ?: am.getStreamVolume(AudioManager.STREAM_ALARM)
+            runCatching { am.setStreamVolume(AudioManager.STREAM_ALARM, am.getStreamMaxVolume(AudioManager.STREAM_ALARM), 0) }
+            dbg("alarm volume $alarmBefore -> ${am.getStreamVolume(AudioManager.STREAM_ALARM)} (will be put back)")
+        } else if (alarmBefore >= 0) {
+            VolumeRestore.want(ctx, AudioManager.STREAM_ALARM, alarmBefore)
+            alarmBefore = -1
+        }
+    }
+
+    private var lastRaise = 0L
+
+    /** The alarm channel kept at full while Takeover uses it (some phones take the change only every few seconds). */
+    private fun raiseSide(am: AudioManager) {
+        if (!sideStream || sideUsage != androidx.media3.common.C.USAGE_ALARM) return
+        val v = am.getStreamVolume(AudioManager.STREAM_ALARM); val m = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+        if (v >= m || SystemClock.uptimeMillis() - lastRaise < 900) return
+        lastRaise = SystemClock.uptimeMillis()
+        runCatching { am.setStreamVolume(AudioManager.STREAM_ALARM, m, 0) }
+        runCatching { am.adjustStreamVolume(AudioManager.STREAM_ALARM, AudioManager.ADJUST_RAISE, 0) }
+    }
 
     private fun channelNote(am: AudioManager) {
         val alarm = sideUsage == androidx.media3.common.C.USAGE_ALARM
         val st = if (alarm) AudioManager.STREAM_ALARM else STREAM_ASSISTANT
         val v = am.getStreamVolume(st); val m = am.getStreamMaxVolume(st)
-        val text = if (sideStream && v < m) "Takeover plays at the ${if (alarm) "Alarm" else "Assistant"} volume ($v of $m), quieter than the other app. Raise it in Sound settings." else null
-        if (text != null) note.value = text else if (note.value?.startsWith("Takeover plays at") == true) note.value = null
+        val text = when {
+            !sideStream || alarm -> null
+            v == 0 -> "With headphones Takeover plays at the Assistant volume, which is 0. Raise it in Sound settings (Android does not let apps change it)."
+            v < m -> "With headphones Takeover plays at the Assistant volume ($v of $m). Raise it in Sound settings for full level."
+            else -> null
+        }
+        if (text != null) note.value = text else if (note.value?.startsWith("With headphones Takeover") == true) note.value = null
     }
 
     /** Picks the channel for the current output; switches when the output or headphones change. */
@@ -212,12 +248,8 @@ object Takeover {
         val onlyUsage = want == sideStream
         sideStream = want
         sideUsage = usage
-        if (onlyUsage) { dbg("phone channel now ${if (usage == androidx.media3.common.C.USAGE_ALARM) "alarm" else "assistant"}"); Playback.takeoverAttrs(); channelNote(am); return }
-        // The Assistant channel at full, so the knob alone sets the level (only the Assistant's spoken answers share it).
-        if (want) {
-            if (assistantBefore < 0) assistantBefore = am.getStreamVolume(STREAM_ASSISTANT)
-            runCatching { am.setStreamVolume(STREAM_ASSISTANT, am.getStreamMaxVolume(STREAM_ASSISTANT), 0) }
-        }
+        if (onlyUsage) { useAlarm(am, usage == androidx.media3.common.C.USAGE_ALARM); dbg("phone channel now ${if (usage == androidx.media3.common.C.USAGE_ALARM) "alarm" else "assistant"}"); Playback.takeoverAttrs(); channelNote(am); return }
+        useAlarm(am, want && usage == androidx.media3.common.C.USAGE_ALARM)
         dbg("phone channel ${if (!want) "media" else if (usage == androidx.media3.common.C.USAGE_ALARM) "alarm (${am.getStreamVolume(AudioManager.STREAM_ALARM)})" else "assistant (${am.getStreamVolume(STREAM_ASSISTANT)})"}")
         channelNote(am)
         Playback.takeoverAttrs()
@@ -233,6 +265,7 @@ object Takeover {
         val am = ctx.getSystemService(AudioManager::class.java)
         runCatching { am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0) }
         runCatching { am.setStreamVolume(AudioManager.STREAM_MUSIC, mediaBefore, 0) }
+        VolumeRestore.want(ctx, AudioManager.STREAM_MUSIC, mediaBefore)
         mediaBefore = -1
     }
 
@@ -333,8 +366,8 @@ object Takeover {
             // Volumes back to how they were before Takeover.
             val am = ctx.getSystemService(AudioManager::class.java)
             sideStream = false
-            if (assistantBefore >= 0) runCatching { am.setStreamVolume(STREAM_ASSISTANT, assistantBefore, 0) }
-            assistantBefore = -1
+            if (alarmBefore >= 0) VolumeRestore.want(ctx, AudioManager.STREAM_ALARM, alarmBefore)
+            alarmBefore = -1
             restoreMedia()
             Dvc.applyNow()
             runCatching { ctx.stopService(Intent(ctx, TakeoverService::class.java)) }
@@ -476,6 +509,7 @@ object Takeover {
     private fun watch() {
         val am = ctx.getSystemService(AudioManager::class.java)
         chooseStream()
+        raiseSide(am)
         val wasLoud = loud.value
         loud.value = silenceable() && am.getStreamVolume(AudioManager.STREAM_MUSIC) > 0
         // While the other app is heard, the volume keys lower Android's media volume (the phone takes that from a key).
@@ -533,7 +567,7 @@ object Takeover {
         if (!active) return
         if (!silenceable()) return
         val am = ctx.getSystemService(AudioManager::class.java)
-        if (mediaBefore < 0) mediaBefore = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+        if (mediaBefore < 0) mediaBefore = VolumeRestore.claim(ctx, AudioManager.STREAM_MUSIC) ?: am.getStreamVolume(AudioManager.STREAM_MUSIC)
         runCatching { am.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0) }
         // Some phones (vivo) refuse a jump to 0 but take single steps down, a moment apart.
         var tries = 0
@@ -906,5 +940,61 @@ private fun TakeoverAsk(text: String, action: String, onClick: () -> Unit) {
     ) {
         Text(text, style = body(12.sp, color = C.WarnText), modifier = Modifier.weight(1f))
         Text(action, style = body(13.sp, FontWeight.Bold, C.Warn), modifier = Modifier.padding(start = 10.dp))
+    }
+}
+
+
+/**
+ * Puts volumes back after Takeover, one step at a time (some phones, vivo, take an app's volume change only every
+ * few seconds). The targets are saved, so a restore cut short (app closed) finishes on the next start.
+ */
+object VolumeRestore {
+    private const val PREFS = "volume_restore"
+    private val last = HashMap<Int, Long>()
+    private val tries = HashMap<Int, Int>()
+
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    fun want(ctx: Context, stream: Int, target: Int) {
+        if (target < 0) return
+        prefs(ctx).edit().putInt("s$stream", target).apply()
+        tries[stream] = 0
+    }
+
+    /** Takeover starts again before a restore finished: the saved level is still the one to come back to. */
+    fun claim(ctx: Context, stream: Int): Int? {
+        val p = prefs(ctx)
+        if (!p.contains("s$stream")) return null
+        val v = p.getInt("s$stream", -1)
+        p.edit().remove("s$stream").apply()
+        return v.takeIf { it >= 0 }
+    }
+
+    /** Called a few times a second; does nothing while Takeover runs or when nothing is pending. */
+    fun tick(ctx: Context) {
+        if (Takeover.active) return
+        val p = prefs(ctx)
+        if (p.all.isEmpty()) return
+        val am = ctx.getSystemService(android.media.AudioManager::class.java)
+        for ((key, value) in p.all) {
+            val stream = key.removePrefix("s").toIntOrNull() ?: continue
+            val target = (value as? Int) ?: continue
+            val cur = runCatching { am.getStreamVolume(stream) }.getOrDefault(target)
+            val n = tries[stream] ?: 0
+            if (cur == target || n > 200) { p.edit().remove(key).apply(); tries.remove(stream); continue }
+            val now = android.os.SystemClock.uptimeMillis()
+            if (now - (last[stream] ?: 0L) < 900) continue
+            last[stream] = now
+            tries[stream] = n + 1
+            val dir = if (cur < target) android.media.AudioManager.ADJUST_RAISE else android.media.AudioManager.ADJUST_LOWER
+            if (stream == android.media.AudioManager.STREAM_MUSIC) {
+                // Media: the "suggested" request is the one vivo takes (now and then).
+                if (cur < target) runCatching { am.adjustStreamVolume(stream, android.media.AudioManager.ADJUST_UNMUTE, 0) }
+                runCatching { am.adjustSuggestedStreamVolume(dir, stream, 0) }
+            } else {
+                runCatching { am.setStreamVolume(stream, target, 0) }
+                if (runCatching { am.getStreamVolume(stream) }.getOrDefault(target) != target) runCatching { am.adjustStreamVolume(stream, dir, 0) }
+            }
+        }
     }
 }
