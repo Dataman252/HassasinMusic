@@ -38,6 +38,10 @@ import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -166,98 +170,170 @@ object Takeover {
     private var lastLower = 0L
 
     /**
-     * Phone output: Hassasin plays the other app's sound on the Assistant volume channel (routed like music, to the
-     * speaker or headphones), so the media volume can go to 0 and silence only the other app.
+     * Phone output: how the other app is silenced while Hassasin plays its sound.
+     * "perapp": the phone's per-app volume slides the other app to 0 (the Volume helper does it); Hassasin plays on
+     * Media as normal, at full loudness. "alarm" / "ring" / "assistant": Hassasin plays on that volume channel and
+     * the media volume goes to 0. "media": nothing here can silence the other app, both are heard. "direct": Hassasin's
+     * own direct output or USB DAC ignores the media volume, which goes to 0.
      */
+    val way = MutableStateFlow("")
+    /** Why per-app volume is not used this time, when it was wanted ("" = fine). */
+    val perAppWhy = MutableStateFlow("")
     @Volatile var sideStream = false
         private set
     private var mediaBefore = -1
-    private var assistantBefore = -1
     /** Android's Assistant volume channel (hidden constant AudioSystem.STREAM_ASSISTANT). */
-    private const val STREAM_ASSISTANT = 11
+    const val STREAM_ASSISTANT = 11
 
-    /** The usage Hassasin plays with on the Phone output: alarm (speaker only, when it is the louder) or assistant. */
+    /** The usage Hassasin plays with while on a side channel (alarm, ringtone or assistant). */
     @Volatile var sideUsage = androidx.media3.common.C.USAGE_ASSISTANT
         private set
 
-    private fun speakerOnly(): Boolean {
-        val am = ctx.getSystemService(AudioManager::class.java)
+    /** The ways in the order Auto tries them. */
+    val ORDER = listOf("perapp", "alarm", "ring", "assistant", "media")
+
+    fun speakerOnly(context: Context): Boolean {
+        val am = context.getSystemService(AudioManager::class.java)
         val ear = setOf(
             AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
             AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_LINE_ANALOG,
         ) + (if (Build.VERSION.SDK_INT >= 31) setOf(AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER) else emptySet())
         return am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).none { it.type in ear }
     }
+    private fun speakerOnly() = speakerOnly(ctx)
 
-    private fun frac(am: AudioManager, stream: Int) = runCatching { am.getStreamVolume(stream).toFloat() / am.getStreamMaxVolume(stream).coerceAtLeast(1) }.getOrDefault(0f)
-
-    /** The louder of the two channels the media volume does not touch (alarms ring on the speaker too, so speaker only). */
-    /**
-     * Speaker: the alarm channel (the app may set the alarm volume; it is saved and put back when Takeover stops).
-     * Headphones: the Assistant channel (an alarm would also ring on the speaker). The app cannot change that volume.
-     */
-    @Suppress("UNUSED_PARAMETER")
-    private fun pickUsage(am: AudioManager): Int =
-        if (speakerOnly()) androidx.media3.common.C.USAGE_ALARM else androidx.media3.common.C.USAGE_ASSISTANT
-
-    private var alarmBefore = -1
-
-    /** Alarm channel in use: the alarm volume to full (saved first, so it can be put back). */
-    private fun useAlarm(am: AudioManager, on: Boolean) {
-        if (on) {
-            if (alarmBefore < 0) alarmBefore = VolumeRestore.claim(ctx, AudioManager.STREAM_ALARM) ?: am.getStreamVolume(AudioManager.STREAM_ALARM)
-            runCatching { am.setStreamVolume(AudioManager.STREAM_ALARM, am.getStreamMaxVolume(AudioManager.STREAM_ALARM), 0) }
-            dbg("alarm volume $alarmBefore -> ${am.getStreamVolume(AudioManager.STREAM_ALARM)} (will be put back)")
-        } else if (alarmBefore >= 0) {
-            VolumeRestore.want(ctx, AudioManager.STREAM_ALARM, alarmBefore)
-            alarmBefore = -1
+    /** Whether a way can work right now (and if not, why). Null = it can. */
+    fun blocked(context: Context, w: String): String? {
+        val am = context.getSystemService(AudioManager::class.java)
+        val spk = speakerOnly(context)
+        return when (w) {
+            "perapp" -> when {
+                AppVolume.phoneSetting(context) == -1 -> "this phone has no per-app volume"
+                AppVolume.phoneSetting(context) != 1 -> "App-specific volume is off"
+                !AppVolume.helperOn(context) -> "the Volume helper is off"
+                else -> null
+            }
+            "alarm" -> if (!spk) "alarms would also ring on the speaker; headphones are in" else null
+            "ring" -> when {
+                !spk -> "ringtones would also ring on the speaker; headphones are in"
+                am.ringerMode != AudioManager.RINGER_MODE_NORMAL -> "the phone is on silent or vibrate"
+                else -> null
+            }
+            "assistant" -> when {
+                spk -> "speaker only: the phone keeps the Assistant volume at 0 on the speaker"
+                am.getStreamVolume(STREAM_ASSISTANT) == 0 -> "the Assistant volume is 0 (raise it in Sound settings)"
+                else -> null
+            }
+            else -> null
         }
+    }
+
+    /** The listener picked a channel: use it now (a per-app failure earlier is forgotten, so it is tried again). */
+    fun choose(method: String) {
+        perAppWhy.value = ""; perAppTries = 0
+        AppState.update { it.copy(takeoverMethod = method) }
+        if (active) runOnMain { chooseStream() }
+    }
+
+    /** The way Takeover would use now on the phone's own output (for Settings). */
+    fun wouldUse(context: Context): String {
+        val pref = AppState.settings.value.takeoverMethod
+        val order = if (pref in ORDER) listOf(pref) + ORDER.filter { it != pref } else ORDER
+        return order.first { blocked(context, it) == null }
+    }
+
+    private fun pickWay(): String {
+        if (ownPath()) return "direct"
+        val pref = AppState.settings.value.takeoverMethod
+        val order = if (pref in ORDER) listOf(pref) + ORDER.filter { it != pref } else ORDER
+        return order.first { w -> if (w == "perapp") perAppWhy.value.isEmpty() && blocked(ctx, w) == null else blocked(ctx, w) == null }
+    }
+
+    private fun usageOf(w: String) = when (w) {
+        "alarm" -> androidx.media3.common.C.USAGE_ALARM
+        "ring" -> androidx.media3.common.C.USAGE_NOTIFICATION_RINGTONE
+        else -> androidx.media3.common.C.USAGE_ASSISTANT
+    }
+
+    // The side channel's own volume goes to full while it is used, and back when it is not.
+    private var sideVol = -1
+    private var sideBefore = -1
+
+    private fun useSideVolume(am: AudioManager, stream: Int) {
+        if (stream == sideVol) return
+        if (sideVol >= 0 && sideBefore >= 0) {
+            runCatching { am.setStreamVolume(sideVol, sideBefore, 0) }
+            VolumeRestore.want(ctx, sideVol, sideBefore)
+        }
+        sideVol = stream; sideBefore = -1
+        if (stream < 0) return
+        sideBefore = VolumeRestore.claim(ctx, stream) ?: am.getStreamVolume(stream)
+        runCatching { am.setStreamVolume(stream, am.getStreamMaxVolume(stream), 0) }
+        dbg("channel $stream volume $sideBefore -> ${am.getStreamVolume(stream)} (will be put back)")
     }
 
     private var lastRaise = 0L
 
-    /** The alarm channel kept at full while Takeover uses it (some phones take the change only every few seconds). */
+    /** The side channel kept at full while Takeover uses it (some phones take the change only every few seconds). */
     private fun raiseSide(am: AudioManager) {
-        if (!sideStream || sideUsage != androidx.media3.common.C.USAGE_ALARM) return
-        val v = am.getStreamVolume(AudioManager.STREAM_ALARM); val m = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+        val st = sideVol
+        if (!sideStream || st < 0) return
+        val v = am.getStreamVolume(st); val m = am.getStreamMaxVolume(st)
         if (v >= m || SystemClock.uptimeMillis() - lastRaise < 900) return
         lastRaise = SystemClock.uptimeMillis()
-        runCatching { am.setStreamVolume(AudioManager.STREAM_ALARM, m, 0) }
-        runCatching { am.adjustStreamVolume(AudioManager.STREAM_ALARM, AudioManager.ADJUST_RAISE, 0) }
+        runCatching { am.setStreamVolume(st, m, 0) }
+        runCatching { am.adjustStreamVolume(st, AudioManager.ADJUST_RAISE, 0) }
     }
 
     private fun channelNote(am: AudioManager) {
-        val alarm = sideUsage == androidx.media3.common.C.USAGE_ALARM
-        val st = if (alarm) AudioManager.STREAM_ALARM else STREAM_ASSISTANT
-        val v = am.getStreamVolume(st); val m = am.getStreamMaxVolume(st)
+        val w = way.value
+        val v = am.getStreamVolume(STREAM_ASSISTANT); val m = am.getStreamMaxVolume(STREAM_ASSISTANT)
         val text = when {
-            !sideStream || alarm -> null
-            v == 0 -> "With headphones Takeover plays at the Assistant volume, which is 0. Raise it in Sound settings (Android does not let apps change it)."
-            v < m -> "With headphones Takeover plays at the Assistant volume ($v of $m). Raise it in Sound settings for full level."
+            w == "assistant" && v < m -> "With headphones Takeover plays at the Assistant volume ($v of $m). Raise it in Sound settings for full level."
+            w == "media" -> "With headphones Takeover can't silence the other app here: both are heard. Turn on per-app volume in Settings › Takeover, or raise the Assistant volume."
             else -> null
         }
         if (text != null) note.value = text else if (note.value?.startsWith("With headphones Takeover") == true) note.value = null
     }
 
-    /** Picks the channel for the current output; switches when the output or headphones change. */
+    /** Picks the way for the current output; switches when the output, headphones or a setting change. */
     private fun chooseStream() {
-        val want = active && !ownPath()
+        if (!active) return
         val am = ctx.getSystemService(AudioManager::class.java)
-        val usage = if (want) pickUsage(am) else sideUsage
-        if (want == sideStream && usage == sideUsage) { channelNote(am); return }
-        val onlyUsage = want == sideStream
-        sideStream = want
-        sideUsage = usage
-        if (onlyUsage) { useAlarm(am, usage == androidx.media3.common.C.USAGE_ALARM); dbg("phone channel now ${if (usage == androidx.media3.common.C.USAGE_ALARM) "alarm" else "assistant"}"); Playback.takeoverAttrs(); channelNote(am); return }
-        useAlarm(am, want && usage == androidx.media3.common.C.USAGE_ALARM)
-        dbg("phone channel ${if (!want) "media" else if (usage == androidx.media3.common.C.USAGE_ALARM) "alarm (${am.getStreamVolume(AudioManager.STREAM_ALARM)})" else "assistant (${am.getStreamVolume(STREAM_ASSISTANT)})"}")
+        val w = pickWay()
+        if (w == way.value) { channelNote(am); return }
+        val before = way.value
+        way.value = w
+        dbg("way $before -> $w")
+        // The other app stays silenced by its own slider on every channel but "media" (both heard, by choice).
+        if (w == "media" && AppVolume.saved.value.isNotEmpty()) AppVolume.restore(ctx) { r -> dbg("per-app put back: ${r.apps} ${r.why}") }
+        sideStream = w == "alarm" || w == "ring" || w == "assistant"
+        if (sideStream) sideUsage = usageOf(w)
+        useSideVolume(am, when (w) { "alarm" -> AudioManager.STREAM_ALARM; "ring" -> AudioManager.STREAM_RING; else -> -1 })
         channelNote(am)
         Playback.takeoverAttrs()
         Dvc.applyNow()
-        if (active) {
-            if (silenceable()) quietOthers()
-            else { restoreMedia(); quietOthers() }
+        if (silenceable()) quietOthers() else restoreMedia()
+        if (w == "perapp" || (w != "media" && AppVolume.ready(ctx))) silenceApps()
+    }
+
+    private var perAppTries = 0
+
+    /** The other apps' sliders to 0; if that does not work, the next way. */
+    private fun silenceApps() {
+        AppVolume.silence(ctx) { r ->
+            dbg("per-app: ok=${r.ok} ${r.apps} (${r.why})")
+            if (!active || way.value == "media") return@silence
+            when {
+                r.ok && r.why == "no other app is playing" && perAppTries++ < 2 -> main.postDelayed({ if (active && way.value != "media") silenceApps() }, 4000)
+                !r.ok && way.value == "perapp" -> { perAppWhy.value = r.why; chooseStream() }
+            }
         }
+    }
+
+    /** The other app changed (a new app started playing): silence it too. */
+    internal fun sourceChanged() {
+        if (active && way.value != "media" && (way.value == "perapp" || AppVolume.ready(ctx))) { perAppTries = 0; main.postDelayed({ if (active && way.value != "media") silenceApps() }, 800) }
     }
 
     private fun restoreMedia() {
@@ -337,6 +413,7 @@ object Takeover {
         val gen = generation
         active = true
         on.value = true
+        perAppWhy.value = ""; perAppTries = 0; way.value = ""
         rec.startRecording()
         thread = Thread({ captureLoop(rec, gen) }, "takeover-capture").apply { priority = Thread.MAX_PRIORITY; start() }
         Log.i(TAG, "capturing ${rate} Hz ${if (float) "float" else "16-bit"}")
@@ -366,8 +443,10 @@ object Takeover {
             // Volumes back to how they were before Takeover.
             val am = ctx.getSystemService(AudioManager::class.java)
             sideStream = false
-            if (alarmBefore >= 0) VolumeRestore.want(ctx, AudioManager.STREAM_ALARM, alarmBefore)
-            alarmBefore = -1
+            useSideVolume(am, -1)
+            AppVolume.load(ctx)
+            if (AppVolume.saved.value.isNotEmpty()) AppVolume.restore(ctx) { r -> dbg("per-app put back: ${r.apps} ${r.why}") }
+            way.value = ""
             restoreMedia()
             Dvc.applyNow()
             runCatching { ctx.stopService(Intent(ctx, TakeoverService::class.java)) }
@@ -665,6 +744,7 @@ object Takeover {
                 .filter { it.packageName != ctx.packageName }
             val best = list.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING } ?: list.firstOrNull { it.packageName == controller?.packageName } ?: list.firstOrNull()
             if (best?.sessionToken != controller?.sessionToken) {
+                if (best != null && best.packageName != controller?.packageName && controller != null) sourceChanged()
                 controller?.unregisterCallback(cb)
                 controller = best
                 best?.registerCallback(cb, main)
@@ -912,23 +992,71 @@ fun TakeoverCard() {
     }
 }
 
-/** Player: "Takeover · YouTube Music · Stop", plus what still needs doing (silence the other app, allow access). */
+/** Player: "Takeover · YouTube Music · <channel> ▾ · Stop"; the channel opens a chooser. Plus what still needs doing. */
 @Composable
 fun TakeoverChip(modifier: Modifier = Modifier) {
     val src by Takeover.source.collectAsState()
     val loud by Takeover.loud.collectAsState()
     val noAccess by Takeover.noAccess.collectAsState()
+    val way by Takeover.way.collectAsState()
+    val settings by AppState.settings.collectAsState()
+    var open by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val context = LocalContext.current
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
-            Modifier.clip(RoundedCornerShape(16.dp)).raised(RoundedCornerShape(16.dp)).clickable { Takeover.stop() }.padding(horizontal = 12.dp, vertical = 6.dp),
+            Modifier.clip(RoundedCornerShape(16.dp)).raised(RoundedCornerShape(16.dp)),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Takeover${if (src.isNotBlank()) " · $src" else ""}", style = body(12.sp, FontWeight.Bold, C.AmberText))
-            Text("  ·  Stop", style = body(12.sp, color = C.TextMid))
+            Row(Modifier.clickable { open = !open }.padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Takeover${if (src.isNotBlank()) " · $src" else ""}  ·  ", style = body(12.sp, FontWeight.Bold, C.AmberText))
+                WayDot(way)
+                Text(" ${TakeoverWays.name(way.ifEmpty { "auto" })} ${if (open) "▴" else "▾"}", style = body(12.sp, FontWeight.Bold, C.TextHi))
+            }
+            Text("·  Stop", style = body(12.sp, color = C.TextMid), modifier = Modifier.clickable { Takeover.stop() }.padding(start = 4.dp, end = 12.dp, top = 6.dp, bottom = 6.dp))
         }
+        if (open) WayChooser(way, settings.takeoverMethod) { k -> Takeover.choose(k); open = false }
         if (loud) TakeoverAsk("${src.ifBlank { "The other app" }} still plays aloud too: press volume down until it is silent", "Settings") { Takeover.openVolumePanel(context) }
         if (noAccess) TakeoverAsk("To see the song and cover and use the buttons, allow notification access", "Allow") { Takeover.openAccess(context) }
+    }
+}
+
+/** Green: the other app is silenced cleanly. Yellow: a side channel (louder, no phone tuning). Red: both apps heard. */
+@Composable
+private fun WayDot(w: String) {
+    val c = when (w) { "perapp", "direct" -> C.Ok; "media" -> C.Limit; "" -> C.TextLow; else -> C.Warn }
+    androidx.compose.foundation.layout.Box(Modifier.size(7.dp).clip(androidx.compose.foundation.shape.CircleShape).background(c))
+}
+
+/** Pick the channel Takeover plays on; each shows whether it can work right now. */
+@Composable
+private fun WayChooser(now: String, picked: String, pick: (String) -> Unit) {
+    val context = LocalContext.current
+    Column(Modifier.fillMaxWidth().raised(RoundedCornerShape(16.dp)).padding(vertical = 6.dp)) {
+        Text("PLAY TAKEOVER ON", style = eyebrow(), modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
+        (listOf("auto") + Takeover.ORDER).forEach { k ->
+            val why = if (k == "auto") null else Takeover.blocked(context, k)
+            val sel = picked == k
+            Row(
+                Modifier.fillMaxWidth().clickable { pick(k) }.then(if (sel) Modifier.background(C.Amber.copy(alpha = 0.12f)) else Modifier).padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (k == "auto") androidx.compose.foundation.layout.Box(Modifier.size(7.dp)) else WayDot(if (why == null) k else "")
+                androidx.compose.foundation.layout.Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(TakeoverWays.name(k) + if (k == now) "  · in use" else "", style = body(13.sp, FontWeight.Bold, if (sel) C.AmberText else C.TextHi))
+                    Text(
+                        when {
+                            k == "auto" -> "The best one that works, in this order"
+                            why != null -> why.replaceFirstChar { it.uppercase() }
+                            else -> TakeoverWays.short(k)
+                        },
+                        style = body(11.sp, color = C.TextMid),
+                    )
+                }
+                if (sel) Text("✓", style = body(14.sp, FontWeight.Bold, C.AmberText))
+            }
+        }
+        if (now == "direct") Text("Hassasin plays through its own direct output now, so the other app is silenced with the media volume; the choice applies on the phone's normal output.", style = body(11.sp, color = C.TextLow), modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
     }
 }
 

@@ -144,6 +144,8 @@ data class AppSettings(
     val usbResample: String = "auto",
     /** Hi-Res Direct: upsample songs whose own rate Android would mix, to the lowest multiple it sends direct. */
     val hiDirectUpsample: Boolean = true,
+    /** Takeover: how the other app is silenced. "auto" (per-app volume, then alarm, ringtone, assistant, media), or one of "perapp", "alarm", "ring", "assistant". */
+    val takeoverMethod: String = "auto",
 )
 
 /** Settings put aside while Pure mode is on. */

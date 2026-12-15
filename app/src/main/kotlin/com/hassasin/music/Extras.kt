@@ -130,6 +130,15 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.25.9" to listOf(
+            "Takeover silences the other app with the phone's own per-app volume (vivo App-specific volume): its slider goes to 0 and Hassasin plays as normal music, full loudness, with the phone's tuning. Needs App-specific volume and the new Volume helper turned on once; the slider is put back when you stop",
+            "Takeover channel on the player: the bar shows which channel plays (Per-app volume, Alarm, Ringtone, Assistant or Media volume, with a status dot). Tap it to pick another, even mid-song. Stop is its own button now",
+            "Takeover falls back by itself: per-app volume, then alarm, ringtone, assistant (headphones), media volume. If one stops working mid-song, the next takes over",
+            "New Settings › Takeover: setup checklist, method, the order Auto tries, Test the methods (each way tried for real) and Put other apps' volume back",
+            "Scan all channels: every sound channel on the phone, even silent ones, with its volume, loudness in dB now and at full, where it plays, the mixer rate and whether a direct output is offered",
+            "New Settings › Volume mixer: every phone volume on one page (media, alarm, ringtone, notification, call, system, dial tones, accessibility, assistant), ring mode, and a slider for each app that is playing (per-app volume phones)",
+            "If an app was paused when Takeover stopped, its slider goes back the next time you press a volume key while it plays",
+        ),
         "0.25.8" to listOf(
             "Takeover fix: the volume keys could lower Hassasin's own Takeover channel (alarm / assistant) to 0, leaving it silent. They now only ever lower the media volume",
             "Takeover on the phone speaker plays on the alarm channel at full (set by the app, and put back to your level when Takeover stops). With headphones it uses the Assistant volume, and says so if that is turned down",

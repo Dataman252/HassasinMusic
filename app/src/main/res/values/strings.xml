@@ -1,3 +1,4 @@
 <resources>
     <string name="widget_desc">Now playing, with play, previous and next</string>
+    <string name="app_volume_service_desc">Lets Takeover silence the other app with your phone\'s own per-app volume slider, so Hassasin plays at full loudness. It only touches the volume panel, only while Takeover is on, and puts the slider back when you stop.</string>
 </resources>
