@@ -38,6 +38,9 @@ import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
@@ -265,7 +268,7 @@ object Takeover {
             runCatching { am.setStreamVolume(sideVol, sideBefore, 0) }
             VolumeRestore.want(ctx, sideVol, sideBefore)
         }
-        sideVol = stream; sideBefore = -1
+        sideVol = stream; sideBefore = -1; sideTarget = -1
         if (stream < 0) return
         sideBefore = VolumeRestore.claim(ctx, stream) ?: am.getStreamVolume(stream)
         runCatching { am.setStreamVolume(stream, am.getStreamMaxVolume(stream), 0) }
@@ -279,10 +282,31 @@ object Takeover {
         val st = sideVol
         if (!sideStream || st < 0) return
         val v = am.getStreamVolume(st); val m = am.getStreamMaxVolume(st)
-        if (v >= m || SystemClock.uptimeMillis() - lastRaise < 900) return
+        // Full, unless the listener picked a level on the player's channel slider.
+        val target = if (sideTarget >= 0) sideTarget.coerceAtMost(m) else m
+        if (v == target || SystemClock.uptimeMillis() - lastRaise < 900) return
         lastRaise = SystemClock.uptimeMillis()
-        runCatching { am.setStreamVolume(st, m, 0) }
-        runCatching { am.adjustStreamVolume(st, AudioManager.ADJUST_RAISE, 0) }
+        runCatching { am.setStreamVolume(st, target, 0) }
+        if (v < target) runCatching { am.adjustStreamVolume(st, AudioManager.ADJUST_RAISE, 0) }
+    }
+
+    /** The level the listener picked for the side channel (-1 = full). */
+    private var sideTarget = -1
+
+    /** The phone volume Takeover plays at now; -1 when it is Hassasin's own direct output (its knob sets the level). */
+    fun channelStream(w: String = way.value): Int = when (w) {
+        "alarm" -> AudioManager.STREAM_ALARM
+        "ring" -> AudioManager.STREAM_RING
+        "assistant" -> STREAM_ASSISTANT
+        "perapp", "media" -> AudioManager.STREAM_MUSIC
+        else -> -1
+    }
+
+    /** The player's channel slider: sets that volume, and Takeover keeps it there (alarm and ringtone included). */
+    fun setChannelVolume(context: Context, stream: Int, index: Int) {
+        val am = context.getSystemService(AudioManager::class.java)
+        if (stream == sideVol) sideTarget = index
+        runCatching { am.setStreamVolume(stream, index, 0) }
     }
 
     private fun channelNote(am: AudioManager) {
@@ -1031,34 +1055,88 @@ private fun WayDot(w: String) {
 @Composable
 private fun WayChooser(now: String, picked: String, pick: (String) -> Unit) {
     val context = LocalContext.current
-    Column(Modifier.fillMaxWidth().raised(RoundedCornerShape(16.dp)).padding(vertical = 6.dp)) {
-        Text("PLAY TAKEOVER ON", style = eyebrow(), modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
+    // Capped and scrolling, so the Takeover bar above it never goes under the status bar.
+    Column(Modifier.fillMaxWidth().heightIn(max = 380.dp).raised(RoundedCornerShape(16.dp)).verticalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
+        ChannelVolume(now)
+        Text("PLAY TAKEOVER ON", style = eyebrow(), modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 4.dp))
         (listOf("auto") + Takeover.ORDER).forEach { k ->
             val why = if (k == "auto") null else Takeover.blocked(context, k)
             val sel = picked == k
+            val running = k == now
+            val shape = RoundedCornerShape(12.dp)
             Row(
-                Modifier.fillMaxWidth().clickable { pick(k) }.then(if (sel) Modifier.background(C.Amber.copy(alpha = 0.12f)) else Modifier).padding(horizontal = 14.dp, vertical = 8.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp)
+                    .then(if (running) Modifier.amberSelected(shape) else Modifier).clip(shape)
+                    .clickable { pick(k) }.padding(horizontal = 8.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (k == "auto") androidx.compose.foundation.layout.Box(Modifier.size(7.dp)) else WayDot(if (why == null) k else "")
+                if (k == "auto") androidx.compose.foundation.layout.Box(Modifier.size(7.dp)) else WayDot(if (why == null || running) k else "")
                 androidx.compose.foundation.layout.Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(TakeoverWays.name(k) + if (k == now) "  · in use" else "", style = body(13.sp, FontWeight.Bold, if (sel) C.AmberText else C.TextHi))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(TakeoverWays.name(k), style = body(13.sp, FontWeight.Bold, if (running) C.AmberText else C.TextHi))
+                        if (running) Text("  PLAYING NOW", style = mono(10.sp, FontWeight.Bold, C.AmberText))
+                    }
                     Text(
                         when {
-                            k == "auto" -> "The best one that works, in this order"
-                            why != null -> why.replaceFirstChar { it.uppercase() }
+                            k == "auto" -> if (picked == "auto") "Picks the best one that works, in this order" else "The best one that works, in this order"
+                            why != null && !running -> why.replaceFirstChar { it.uppercase() }
                             else -> TakeoverWays.short(k)
                         },
-                        style = body(11.sp, color = C.TextMid),
+                        style = body(11.sp, color = if (running) C.TextHi.copy(alpha = 0.85f) else C.TextMid),
                     )
                 }
                 if (sel) Text("✓", style = body(14.sp, FontWeight.Bold, C.AmberText))
             }
         }
+        Text("✓ is your choice; the lit row is the channel playing now.", style = body(11.sp, color = C.TextLow), modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
         if (now == "direct") Text("Hassasin plays through its own direct output now, so the other app is silenced with the media volume; the choice applies on the phone's normal output.", style = body(11.sp, color = C.TextLow), modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
     }
 }
+
+/** The volume of the channel Takeover plays on, at the top of the chooser. */
+@Composable
+private fun ChannelVolume(now: String) {
+    val context = LocalContext.current
+    val am = androidx.compose.runtime.remember { context.getSystemService(AudioManager::class.java) }
+    var tick by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(700); tick++ } }
+    tick.let { }
+    val stream = Takeover.channelStream(now)
+    val label = when (now) { "perapp", "media" -> "Media"; "" -> "—"; else -> TakeoverWays.name(now).removeSuffix(" channel") }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)) {
+        Text("VOLUME · ${label.uppercase()}", style = eyebrow())
+        if (stream < 0) {
+            Text(if (now == "direct") "Hassasin's own direct output ignores the phone volumes: use the volume knob on the player." else "Starting…", style = body(12.sp, color = C.TextMid), modifier = Modifier.padding(top = 4.dp))
+            return@Column
+        }
+        val max = runCatching { am.getStreamMaxVolume(stream) }.getOrDefault(0)
+        val min = if (Build.VERSION.SDK_INT >= 28) runCatching { am.getStreamMinVolume(stream) }.getOrDefault(0) else 0
+        val cur = runCatching { am.getStreamVolume(stream) }.getOrDefault(0)
+        var drag by androidx.compose.runtime.remember(stream) { androidx.compose.runtime.mutableStateOf<Int?>(null) }
+        androidx.compose.runtime.LaunchedEffect(drag) { if (drag != null) { kotlinx.coroutines.delay(1200); drag = null } }
+        val shown = drag ?: cur
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+            Text("$shown / $max", style = mono(13.sp, FontWeight.Bold, C.AmberText), modifier = Modifier.weight(1f))
+            Text(Mixer.db(am, stream, shown), style = mono(11.sp, color = C.TextMid))
+        }
+        if (stream == STREAM_ASSISTANT_PUBLIC) {
+            Text("Android doesn't let apps change the Assistant volume: set it in the phone's Sound settings.", style = body(11.sp, color = C.WarnText))
+        } else if (max > min) {
+            androidx.compose.material3.Slider(
+                value = shown.toFloat(),
+                onValueChange = { v -> val i = Math.round(v).coerceIn(min, max); if (i != shown) { drag = i; Takeover.setChannelVolume(context, stream, i) } },
+                valueRange = min.toFloat()..max.toFloat(),
+                steps = (max - min - 1).coerceAtLeast(0),
+                colors = androidx.compose.material3.SliderDefaults.colors(thumbColor = C.AmberLight, activeTrackColor = C.Amber, inactiveTrackColor = C.Track),
+            )
+            if (now == "perapp") Text("Hassasin plays on Media; the other app stays at 0 on its own slider.", style = body(11.sp, color = C.TextLow))
+            if (now == "media") Text("Both apps are on Media, so this moves both.", style = body(11.sp, color = C.TextLow))
+        }
+    }
+}
+
+private const val STREAM_ASSISTANT_PUBLIC = Takeover.STREAM_ASSISTANT
 
 @Composable
 private fun TakeoverAsk(text: String, action: String, onClick: () -> Unit) {

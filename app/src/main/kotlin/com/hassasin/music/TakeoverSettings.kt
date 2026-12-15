@@ -57,8 +57,8 @@ object TakeoverWays {
     /** One line for the player's chooser. */
     fun short(w: String) = when (w) {
         "perapp" -> "Other app's own slider to 0; full loudness, phone tuning"
-        "alarm" -> "Alarm volume at full; speaker only, no music tuning"
-        "ring" -> "Ringtone volume at full; speaker only"
+        "alarm" -> "Alarm volume (full, or what you set above); speaker only, no music tuning"
+        "ring" -> "Ringtone volume (full, or what you set above); speaker only"
         "assistant" -> "Assistant volume; headphones"
         "media" -> "Nothing silences the other app; both heard"
         else -> ""

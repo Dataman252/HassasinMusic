@@ -130,6 +130,11 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.25.10" to listOf(
+            "Takeover channel volume on the player: open the channel chooser and the volume of the channel playing now is at the top (Media, Alarm or Ringtone). Alarm and Ringtone stay at the level you set instead of jumping back to full",
+            "The channel playing now is lit in the chooser with PLAYING NOW; the tick shows your choice",
+            "The chooser scrolls, so the Takeover bar stays in view",
+        ),
         "0.25.9" to listOf(
             "Takeover silences the other app with the phone's own per-app volume (vivo App-specific volume): its slider goes to 0 and Hassasin plays as normal music, full loudness, with the phone's tuning. Needs App-specific volume and the new Volume helper turned on once; the slider is put back when you stop",
             "Takeover channel on the player: the bar shows which channel plays (Per-app volume, Alarm, Ringtone, Assistant or Media volume, with a status dot). Tap it to pick another, even mid-song. Stop is its own button now",
