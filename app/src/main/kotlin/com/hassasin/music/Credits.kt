@@ -38,6 +38,11 @@ private val CREDITS = listOf(
         Credit("Audio EQ Cookbook", "Robert Bristow-Johnson's filter formulas, used by the EQ, tone and effects"),
         Credit("Freeverb", "Jezar at Dreampoint's public-domain reverb design"),
         Credit("AutoEq", "Jaakko Pasanen's headphone and earphone corrections (MIT licence)"),
+        Credit("Spleeter by Deezer", "Finds the singer in a song for DJ mode (MIT licence)"),
+        Credit("Demucs by Meta, ONNX version by Ghilda", "Takes a song apart into voice, drums, bass and music (MIT licence)"),
+        Credit("ONNX Runtime by Microsoft", "Runs both on the phone (MIT licence)"),
+        Credit("whisper.cpp by ggml, model by OpenAI", "Hears when each word is sung (MIT licence)"),
+        Credit("Drums and beats", "Public domain (CC0): Clipabay, Audio Tools, Sonic Pi, Secret Spot Sounds, Stargate, Producer Space, Wyzowl"),
     ),
     "MUSIC DATA" to listOf(
         Credit("LRCLIB", "Synced and plain lyrics (lrclib.net)"),

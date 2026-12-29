@@ -235,5 +235,52 @@ fun UpdateRow() {
             Chip("Show the update", false) { Updater.dismiss(context, "") }
         }
         UpdateBanner()
+        VersionPicker()
+    }
+}
+
+/** Puts any released version on the phone, older or newer. Settings and library stay: Android sees it as a normal update. */
+@Composable
+private fun VersionPicker() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var open by remember { mutableStateOf(false) }
+    var list by remember { mutableStateOf<List<UpdateInfo>?>(null) }
+    var error by remember { mutableStateOf("") }
+    var chosen by remember { mutableStateOf<UpdateInfo?>(null) }
+    val installed = Updater.installedVersion(context)
+    val busy = Updater.state is UpdateState.Downloading || Updater.state is UpdateState.Installing
+    val load: () -> Unit = { error = ""; scope.launch { runCatching { Updater.versions() }.onSuccess { list = it }.onFailure { error = it.message ?: "no internet" } } }
+    val flip = { open = !open; if (open && list == null) load() }
+    SettingRow("Choose a version", "Go back to an older version, or forward again. Your settings and library stay", onClick = flip) { Chip(if (open) "Close" else "Show", open) { flip() } }
+    if (!open) return
+    val all = list
+    if (all == null) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(horizontal = 4.dp)) {
+            Text(if (error.isEmpty()) "Getting the versions…" else "Could not get the versions: $error", style = body(13.sp, color = C.TextMid), modifier = Modifier.weight(1f))
+            if (error.isNotEmpty()) Chip("Try again", false) { load() }
+        }
+        return
+    }
+    Column(Modifier.fillMaxWidth().recessed(RoundedCornerShape(18.dp)).padding(6.dp)) {
+        all.forEach { v ->
+            val here = v.version == installed; val on = chosen?.version == v.version; val shape = RoundedCornerShape(14.dp)
+            Column(Modifier.fillMaxWidth().then(if (on) Modifier.raised(shape, 5.dp) else Modifier).clip(shape).clickable(enabled = !here && !busy) { chosen = if (on) null else v }.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(v.version, style = mono(14.sp, FontWeight.Bold, if (here) C.AmberText else C.TextHi), modifier = Modifier.weight(1f))
+                    Text(if (here) "on this phone" else v.date, style = body(12.sp, color = if (here) C.AmberText else C.TextMid))
+                }
+                if (on) {
+                    val notes = v.notes.trim()
+                    if (notes.isNotEmpty()) Text(notes, style = body(12.sp, color = C.TextMid), maxLines = 8, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    if (Updater.newer(installed, v.version)) Text("Features added after ${v.version} will be missing until you update again.", style = body(12.sp, color = C.TextMid))
+                    Box(Modifier.fillMaxWidth().height(44.dp).amberOrb(RoundedCornerShape(22.dp)).clip(RoundedCornerShape(22.dp)).clickable(enabled = !busy) {
+                        // The newer version is not offered again on every start; the next one after it is.
+                        if (Updater.newer(installed, v.version)) Updater.dismiss(context, all.first().version)
+                        scope.launch { Updater.downloadAndInstall(context, v) }
+                    }, contentAlignment = Alignment.Center) { Text(if (busy) "Working…" else "Install ${v.version} · ${v.sizeBytes / 1_000_000} MB", style = body(14.sp, FontWeight.Bold, C.OnAccent)) }
+                }
+            }
+        }
     }
 }

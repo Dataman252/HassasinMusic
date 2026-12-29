@@ -287,8 +287,12 @@ private fun SongName(nav: Nav, t: Track, album: Album?, rating: Int, st: PlaySta
 @Composable
 private fun MoreMenu(nav: Nav, t: Track?, album: Album?, s: AppSettings, rating: Int = 0) {
     // The ⋯ button opens the song sheet (SongSheet.kt).
-    Box(Modifier.tourTarget("more")) {
-        GlassCircle(I.More, "More") { if (t != null) SongSheet.track = t else nav.go(Route.Settings) }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.tourTarget("more")) {
+            GlassCircle(I.More, "More") { if (t != null) SongSheet.track = t else nav.go(Route.Settings) }
+        }
+        // DJ mode goes on with the song that plays here.
+        GlassCircle(I.Decks, "DJ mode") { Dj.carry = t?.id; nav.go(Route.Dj) }
     }
     @Suppress("UNUSED_EXPRESSION") album; @Suppress("UNUSED_EXPRESSION") s; @Suppress("UNUSED_EXPRESSION") rating
 }
@@ -542,7 +546,7 @@ private fun TapSync(t: Track, plain: String, playing: Boolean, existing: List<Ly
                         Modifier.size(width = 62.dp, height = 26.dp).clip(RoundedCornerShape(13.dp))
                             .background(if (at != null) C.Amber.copy(alpha = if (sel) 1f else 0.25f) else Color.White.copy(alpha = 0.06f))
                             // Tap the time to hear the line from just before its pin.
-                            .clickable(enabled = at != null) { selected = i; Playback.seekTo(((at ?: 0) - 1500).coerceAtLeast(0)); if (!playing) Playback.toggle() },
+                            .clickable(enabled = at != null) { selected = i; Playback.seekTo(((at ?: 0) - 1500).coerceAtLeast(0), false); if (!playing) Playback.toggle() },
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(at?.let { fmtTimeMs(it) } ?: "${i + 1}", style = mono(11.sp, FontWeight.Bold, if (at != null && sel) C.OnAccent else if (at != null) C.AmberText else C.TextLow))
@@ -557,20 +561,20 @@ private fun TapSync(t: Track, plain: String, playing: Boolean, existing: List<Ly
         }
         SyncTimeline(
             peaks, t.durationMs, pos, times, selected,
-            onSeek = { Playback.seekTo(it) }, onSelect = { selected = it }, onMove = { i, ms -> move(i, ms) },
+            onSeek = { Playback.seekTo(it, false) }, onSelect = { selected = it }, onMove = { i, ms -> move(i, ms) },
         )
         // Transport: back 5 s, play/pause, forward 5 s, and the exact time.
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("${fmtTimeMs(pos)} / ${fmtTime(t.durationMs)}", style = mono(13.sp, FontWeight.Bold, C.AmberText), modifier = Modifier.width(118.dp))
             Spacer(Modifier.weight(1f))
-            Text("−5 s", style = body(13.sp, FontWeight.Bold), modifier = Modifier.clip(RoundedCornerShape(16.dp)).raised(RoundedCornerShape(16.dp), 3.dp).clickable { Playback.seekTo((Playback.positionNow() - 5000).coerceAtLeast(0)) }.padding(horizontal = 12.dp, vertical = 8.dp))
+            Text("−5 s", style = body(13.sp, FontWeight.Bold), modifier = Modifier.clip(RoundedCornerShape(16.dp)).raised(RoundedCornerShape(16.dp), 3.dp).clickable { Playback.seekTo((Playback.positionNow() - 5000).coerceAtLeast(0), false) }.padding(horizontal = 12.dp, vertical = 8.dp))
             Spacer(Modifier.width(10.dp))
             Box(
                 Modifier.size(52.dp).amberOrb().clip(CircleShape).clickable { Playback.toggle() }.semantics { contentDescription = if (playing) "Pause" else "Play" },
                 contentAlignment = Alignment.Center,
             ) { Ico(if (playing) I.Pause else I.Play, C.OnAccent, 24.dp, filled = true) }
             Spacer(Modifier.width(10.dp))
-            Text("+5 s", style = body(13.sp, FontWeight.Bold), modifier = Modifier.clip(RoundedCornerShape(16.dp)).raised(RoundedCornerShape(16.dp), 3.dp).clickable { Playback.seekTo(Playback.positionNow() + 5000) }.padding(horizontal = 12.dp, vertical = 8.dp))
+            Text("+5 s", style = body(13.sp, FontWeight.Bold), modifier = Modifier.clip(RoundedCornerShape(16.dp)).raised(RoundedCornerShape(16.dp), 3.dp).clickable { Playback.seekTo(Playback.positionNow() + 5000, false) }.padding(horizontal = 12.dp, vertical = 8.dp))
             Spacer(Modifier.weight(1f))
             Spacer(Modifier.width(118.dp))
         }
@@ -588,7 +592,7 @@ private fun TapSync(t: Track, plain: String, playing: Boolean, existing: List<Ly
             // The next line without a pin, for tapping along in order.
             if (nextUnpinned >= 0) Box(
                 Modifier.weight(1f).height(50.dp).clip(RoundedCornerShape(25.dp)).raised(RoundedCornerShape(25.dp), 4.dp)
-                    .clickable { if (!playing && pinnedCount == 0) { Playback.seekTo(0); Playback.toggle() } else pin(nextUnpinned) },
+                    .clickable { if (!playing && pinnedCount == 0) { Playback.seekTo(0, false); Playback.toggle() } else pin(nextUnpinned) },
                 contentAlignment = Alignment.Center,
             ) {
                 Text(if (!playing && pinnedCount == 0) "Start the song" else "Pin line ${nextUnpinned + 1} now", style = body(14.sp, FontWeight.Bold))

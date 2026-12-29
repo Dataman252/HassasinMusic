@@ -16,8 +16,10 @@ android {
         applicationId = "com.hassasin.music"
         minSdk = 28
         targetSdk = 35
-        versionCode = 77
-        versionName = "0.25.10"
+        // The same number in every version, so any version installs over any other and Settings can go back to an older one.
+        // Never raise it: Android would refuse all versions made before. The app itself compares versionName.
+        versionCode = 100
+        versionName = "0.26.0"
         ndk { abiFilters += setOf("arm64-v8a", "armeabi-v7a") }
     }
 
@@ -47,7 +49,7 @@ android {
     }
 
     packaging {
-        jniLibs { useLegacyPackaging = true }
+        jniLibs { useLegacyPackaging = true; excludes += setOf("lib/armeabi-v7a/libonnxruntime.so", "lib/armeabi-v7a/libonnxruntime4j_jni.so") }
         resources { excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "META-INF/INDEX.LIST") }
     }
 }
@@ -72,6 +74,10 @@ dependencies {
     // Software decoders for formats the phone has none for (ALAC, APE, DSD, WMA...).
     implementation(libs.jellyfin.media3.ffmpeg)
     implementation(libs.okhttp)
+    // Runs the network that takes a song apart into voice, drums, bass and the rest (MIT).
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
+    // naux.party in a browser tab inside the app.
+    implementation("androidx.browser:browser:1.8.0")
     // 3D tilt layers: the cover's main subject and its printed text, found on the phone (Google Play services
     // downloads the models once; nothing is uploaded).
     implementation("com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1")

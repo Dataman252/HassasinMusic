@@ -197,6 +197,8 @@ object AppState {
     /** What the background art finder is doing, for the Fix art screen. */
     val artStatus = MutableStateFlow("")
 
+    val app: Context get() = appContext
+
     fun init(context: Context) {
         appContext = context.applicationContext
         // People updating from before the tour existed are not shown it unasked (What's new offers it).

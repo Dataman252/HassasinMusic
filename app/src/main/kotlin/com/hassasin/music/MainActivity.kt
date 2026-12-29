@@ -106,6 +106,9 @@ sealed class Route {
     data class AddSongs(val playlistId: Long) : Route()
     data class SettingsPage(val key: String) : Route()
     data object QualitySetup : Route()
+    /** DJ mode: two decks and Automix. */
+    data object Dj : Route()
+    /** The NAUX party site, played inside the app. */
     data class PlaylistDetail(val id: Long) : Route()
     data class EditTags(val trackId: Long) : Route()
 }
@@ -183,6 +186,12 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         controller?.let { MediaController.releaseFuture(it) }
         super.onDestroy()
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        // The DJ notification opens the decks.
+        if (intent.action == "dj" && Dj.active) nav.go(Route.Dj)
     }
 
     override fun onResume() {
@@ -280,9 +289,9 @@ class MainActivity : ComponentActivity() {
                             label = "screens",
                         ) { r ->
                             Box(
-                                Modifier.fillMaxSize().padding(bottom = if (r == Route.Player) 0.dp else miniPad).drawWithContent {
+                                Modifier.fillMaxSize().padding(bottom = if (r == Route.Player || r == Route.Dj) 0.dp else miniPad).drawWithContent {
                                     drawContent()
-                                    if (r != Route.Player) {
+                                    if (r != Route.Player && r != Route.Dj) {
                                         // Scrolled content fades out under the status bar and above the mini player.
                                         val top = WindowInsetsTop
                                         drawRect(Brush.verticalGradient(listOf(C.Ground, C.Ground.copy(alpha = 0.85f), Color.Transparent), startY = 0f, endY = top + 14.dp.toPx()), size = Size(size.width, top + 14.dp.toPx()))
@@ -310,12 +319,13 @@ class MainActivity : ComponentActivity() {
                                     is Route.PlaylistDetail -> PlaylistScreen(nav, r.id)
                                     is Route.EditTags -> TagEditorScreen(nav, r.trackId)
                                     Route.QualitySetup -> QualityLabScreen(nav)
+                                    Route.Dj -> DjScreen(nav)
                                     else -> LibraryHub(nav)
                                 }
                             }
                         }
                         AnimatedVisibility(
-                            base != Route.Player, modifier = Modifier.align(Alignment.BottomCenter),
+                            base != Route.Player && base != Route.Dj, modifier = Modifier.align(Alignment.BottomCenter),
                             enter = slideInVertically(tween(280)) { it } + fadeIn(tween(220)), exit = slideOutVertically(tween(220)) { it } + fadeOut(tween(160)),
                         ) {
                             Box(Modifier.navigationBarsPadding().onSizeChanged { if (it.height > 0) miniHeight = it.height }) { MiniPlayer(nav) }
@@ -483,6 +493,7 @@ private fun WhatsNew(nav: Nav) {
 
 @Composable
 private fun MiniPlayer(nav: Nav) {
+    if (Dj.active) { DjBar(nav); return }
     val st by Playback.state.collectAsState()
     val t = st.current ?: return
     val shape = RoundedCornerShape(22.dp)

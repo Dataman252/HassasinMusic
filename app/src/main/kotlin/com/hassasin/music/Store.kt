@@ -146,6 +146,31 @@ data class AppSettings(
     val hiDirectUpsample: Boolean = true,
     /** Takeover: how the other app is silenced. "auto" (per-app volume, then alarm, ringtone, assistant, media), or one of "perapp", "alarm", "ring", "assistant". */
     val takeoverMethod: String = "auto",
+    /** DJ mode: how long Automix's mixes are, in beats (0 = decided for each pair of songs). */
+    val djBeats: Int = 0,
+    /** Automix plays only the strongest part of each song (about [djPartSec]). */
+    val djPart: Boolean = false,
+    val djPartSec: Int = 75,
+    /** Automix picks the next song by tempo, key and energy; off = the list's own order. */
+    val djSmart: Boolean = true,
+    /** Party arc: how long the party is, in minutes (0 = off). */
+    val djArc: Int = 0,
+    /** Showy transitions: 0 = never, 1 = now and then, 2 = often. */
+    val djTricks: Int = 1,
+    /** Two singers don't sing over each other. */
+    val djVoices: Boolean = true,
+    /** Now and then a song a step or two higher in key, for a lift. */
+    val djLift: Boolean = true, val djEnergy: Boolean = true, val djWords: Boolean = true, /** The drums that carry one song over to another: auto, club, hiphop, dhol, off. */ val djBeat: String = "auto",
+    /** Automix plays songs as remixes: 0 = never, 1 = every third, 2 = all; and as what: journey, auto or a genre. */
+    /** Automix remixes songs without being asked: 0 = never, 1 = every third one, 2 = every one. */ val djSelf: Int = 0, val djRemixAs: String = "journey",
+    /** Changing the tempo keeps the key. */
+    val djKeyLock: Boolean = true,
+    /** Songs are brought to the same loudness when they are loaded on a deck. */
+    val djLevel: Boolean = true,
+    /** Crossfader: "smooth" or "cut". */
+    val djCurve: String = "smooth",
+    /** How far the tempo slider goes, in percent. */
+    val djRange: Int = 8,
 )
 
 /** Settings put aside while Pure mode is on. */

@@ -101,7 +101,7 @@ class NotifPlayer(player: Player) : ForwardingPlayer(player) {
     override fun getContentPosition(): Long = (if (Takeover.active) Takeover.remotePosition() else null) ?: super.getContentPosition()
     override fun getDuration(): Long = (if (Takeover.active) Takeover.remoteDuration() else null) ?: super.getDuration()
     override fun getContentDuration(): Long = (if (Takeover.active) Takeover.remoteDuration() else null) ?: super.getContentDuration()
-    override fun seekTo(positionMs: Long) { if (!(Takeover.active && Takeover.seek(positionMs))) super.seekTo(positionMs) }
+    override fun seekTo(positionMs: Long) { if (!(Takeover.active && Takeover.seek(positionMs))) { if (!Takeover.active) Replays.moved(Playback.current(), super.getCurrentPosition() / 1000.0, positionMs / 1000.0); super.seekTo(positionMs) } }
     // Takeover: the card's buttons press the other app's buttons.
     override fun play() { if (!(Takeover.active && Takeover.control("play"))) super.play() }
     override fun pause() { if (!(Takeover.active && Takeover.control("pause"))) super.pause() }

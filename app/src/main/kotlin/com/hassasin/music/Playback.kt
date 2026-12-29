@@ -136,16 +136,17 @@ object Playback {
     private var lastTrackId = -1L
     private var lastSave = 0L
 
-    fun init(context: Context) {
-        if (::player.isInitialized) return
-        appContext = context.applicationContext
-        // .dff and .dsf are read by the app's own DSD reader; everything else by Media3's.
-        val extractors = androidx.media3.extractor.ExtractorsFactory {
+    // .dff and .dsf are read by the app's own DSD reader; everything else by Media3's.
+    val extractors = androidx.media3.extractor.ExtractorsFactory {
             // FLAC: the app's CheckedFlacExtractor (Media3's, plus a CRC-16 check of each frame) instead of Media3's,
             // which can cut a frame at audio bytes that look like a frame header and stall the song there.
             arrayOf<androidx.media3.extractor.Extractor>(DsdExtractor(), androidx.media3.extractor.flac.CheckedFlacExtractor()) +
                 androidx.media3.extractor.DefaultExtractorsFactory().createExtractors().filter { it !is androidx.media3.extractor.flac.FlacExtractor }
         }
+
+    fun init(context: Context) {
+        if (::player.isInitialized) return
+        appContext = context.applicationContext
         player = ExoPlayer.Builder(appContext, MusicRenderersFactory(appContext))
             .setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(TakeoverAwareDataSourceFactory(appContext), extractors))
             // Takeover's live stream starts after 0.15 s instead of a second, so it lags the other app as little as possible.
@@ -357,7 +358,8 @@ object Playback {
     /** Back to the start of the track, or to the previous track in the first 3 seconds. */
     fun previous() { if (Takeover.active) { Takeover.control("previous"); return }; if (player.currentPosition > 3000 || !player.hasPreviousMediaItem()) player.seekTo(0) else player.seekToPreviousMediaItem() }
 
-    fun seekTo(ms: Long) { if (Takeover.active) { Takeover.seek(ms); main.postDelayed({ publish() }, 150); return }; player.seekTo(ms) }
+    /** [byHand]: somebody wants to hear this place; not while the words are being timed. */
+    fun seekTo(ms: Long, byHand: Boolean = true) { if (byHand && !Takeover.active) Replays.moved(current(), player.currentPosition / 1000.0, ms / 1000.0); if (Takeover.active) { Takeover.seek(ms); main.postDelayed({ publish() }, 150); return }; player.seekTo(ms) }
 
     /** The other app changed state during Takeover (played, paused, seeked): show it now. */
     fun takeoverTick() { main.post { if (Takeover.active) publish() } }

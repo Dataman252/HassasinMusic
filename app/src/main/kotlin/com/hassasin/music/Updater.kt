@@ -28,7 +28,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 
 /** A newer version on GitHub. */
-data class UpdateInfo(val version: String, val notes: String, val apkUrl: String, val sizeBytes: Long, val pageUrl: String)
+data class UpdateInfo(val version: String, val notes: String, val apkUrl: String, val sizeBytes: Long, val pageUrl: String, val date: String = "")
 
 /** Where an update stands, for the library banner and Settings. */
 sealed interface UpdateState {
@@ -48,6 +48,7 @@ sealed interface UpdateState {
 object Updater {
     private const val REPO = "Dataman252/HassasinMusic"
     private const val APK_NAME = "HassasinMusic.apk"
+    private const val BACK_NAME = "HassasinMusic-rollback.apk"
     private const val PREFS = "updates"
     /** Looked for each time the app opens, but not more than once an hour. */
     private const val CHECK_EVERY_MS = 3_600_000L
@@ -110,6 +111,25 @@ object Updater {
         } catch (e: Exception) {
             file.delete()
             state = UpdateState.Failed("Update failed: ${e.message ?: e.javaClass.simpleName}", info)
+        }
+    }
+
+    /** Every version that can be put on this phone now, newest first. */
+    suspend fun versions(): List<UpdateInfo> = withContext(Dispatchers.IO) {
+        val request = Request.Builder().url("https://api.github.com/repos/$REPO/releases?per_page=100")
+            .header("Accept", "application/vnd.github+json").header("User-Agent", "HassasinMusic-updater").build()
+        http.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw IOException(if (response.code == 403) "GitHub is busy, try again in an hour" else "GitHub answered ${response.code}")
+            (Json.parseToJsonElement(response.body?.string().orEmpty()) as JsonArray).mapNotNull { it as? JsonObject }.mapNotNull { o ->
+                fun text(k: String) = (o[k] as? JsonPrimitive)?.contentOrNull.orEmpty()
+                if (text("draft") == "true" || text("prerelease") == "true") return@mapNotNull null
+                val version = text("tag_name").removePrefix("v")
+                val assets = (o["assets"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+                fun named(n: String) = assets.firstOrNull { (it["name"] as? JsonPrimitive)?.contentOrNull == n }
+                // Versions before 0.26.0 had their own numbers, which Android refuses to go back to; those have a second file that it accepts.
+                val a = named(BACK_NAME) ?: named(APK_NAME)?.takeIf { !newer("0.26.0", version) } ?: return@mapNotNull null
+                UpdateInfo(version, text("body"), (a["browser_download_url"] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null, (a["size"] as? JsonPrimitive)?.longOrNull ?: 0, text("html_url"), text("published_at").take(10))
+            }.sortedWith { x, y -> if (newer(x.version, y.version)) -1 else if (newer(y.version, x.version)) 1 else 0 }
         }
     }
 

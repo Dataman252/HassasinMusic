@@ -130,6 +130,17 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.26.0" to listOf(
+            "New DJ mode: tap DJ under the three dots on the player, or Settings › DJ mode",
+            "Automix picks songs that fit by tempo, key and energy and mixes them on the beat. Good moments to mix shows every place the next song can come in, and Word play changes songs on a word both sing",
+            "Decks: two turntables on their side, with a seek ring around the record, cues, loops, EQ, effects, sync and pads",
+            "Remix: one song in 20 genres, or a Journey through several. It starts only when you tap it",
+            "Studio in four steps: 1 Vocals (clean them, add plugins such as Autotune), 2 Pieces (keep the lines you want), 3 Beat (tap your own, use the grid or take inspiration), 4 Arrange (place the pieces on the bars, trim, copy, loop)",
+            "Fill plays another song's voice or music in the gaps. Pads hold your own clips, beats in the song's tempo and key, and sounds",
+            "The first use of some DJ features downloads a model once: voice finder 40 MB, vocal cleaner 174 MB, word listener. Songs are worked on inside the phone and never uploaded",
+            "Auto tab: naux.party inside the app",
+            "App updates: go back to any version from 0.20.0 on",
+        ),
         "0.25.10" to listOf(
             "Takeover channel volume on the player: open the channel chooser and the volume of the channel playing now is at the top (Media, Alarm or Ringtone). Alarm and Ringtone stay at the level you set instead of jumping back to full",
             "The channel playing now is lit in the chooser with PLAYING NOW; the tick shows your choice",

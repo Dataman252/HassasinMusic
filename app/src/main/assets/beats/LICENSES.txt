@@ -1,0 +1,10 @@
+All sounds in this folder are in the public domain (Creative Commons Zero, CC0 1.0).
+hits.bin: Clipabay Free Drum Kit (clipabay.com/free-drum-kit); tabla from the samples of Sonic Pi (freesound.org, dio_333);
+  electric piano, fat bass, pluck and vibes from the Audio Tools Sample Pack (audiotools.com.ar/samplepack).
+at101v_*, at303_*, atmd_*, at700_*, pallor_*, devicenti_*, thrum_*: loops of the Audio Tools Sample Pack.
+loop_tabla (lezaarth), loop_breakbeat (Snapper4298), loop_safari (nemaavla): freesound.org, as shipped with Sonic Pi.
+robs_*: Secret Spot Sounds, made from scratch and released as CC0 by their maker (archive.org/details/badgamesounds-pack-39b42eb23b72465c8474 and -f76bf6c6e6ea4cc29c19). The single hits k11-k26, s11-s28, c7-c13, h9-h14, o6-o10, rim2-rim4, snap2, snap3, crash2 and crash3 in hits.bin are from the first of the two.
+star_*: Stargate sample pack, CC0 (github.com/stargatedaw/stargate-sample-pack), without its freesound folder.
+ps_*: Producer Space CC0 sample library (producerspace.com/license, archive.org/details/producer-space-cc0-sample-library).
+sfx_*: Wyzowl SFX Kit, CC0 (github.com/wyzowl/sfx-kit).
+All of these were cut to length, set to one loudness and saved as Ogg.
