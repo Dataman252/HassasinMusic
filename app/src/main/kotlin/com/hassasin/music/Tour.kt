@@ -69,7 +69,17 @@ object Tour {
     /** Where each marked part of the player is on screen. */
     val targets = mutableStateMapOf<String, Rect>()
 
-    val STEPS = listOf(
+    val STEPS get() = if (AppState.settings.value.theme == "wheel") WHEEL else PLAYER
+
+    private val WHEEL = listOf(
+        TourStep(null, "The Wheel", "Everything on the player works with one thumb on the wheel."),
+        TourStep("wheel", "Turn it", "Slide a finger around the ring to move through a list. A quick turn goes further, and in a long list letter by letter. On Now playing it changes the volume."),
+        TourStep("centre", "Press the middle", "It opens or plays the lit row. On Now playing it steps through: move in the song, shuffle, stars, lyrics. Hold it for more choices."),
+        TourStep("wheel", "Press the sides", "MENU goes back; hold it for the first menu. Left and right change the song; hold them to run through it. The bottom plays and pauses; hold it to play the whole lit album or list."),
+        TourStep("display", "The screen works too", "Tap or swipe the rows if you like. Metal, screen and the other looks are under Settings on the wheel."),
+    )
+
+    private val PLAYER = listOf(
         TourStep(null, "Welcome to Hassasin Music", "A 30-second tour of the player. Skip it any time; it is in Settings → About if you want it again."),
         TourStep("cover", "Swipe the cover", "Swipe left or right for the next or previous song. Pick the animation in Settings → Look.", gesture = "sideways"),
         TourStep(null, "Up for Library, down for Settings", "Swipe up anywhere on the player to open your library. Swipe down for Settings.", gesture = "updown"),
@@ -100,6 +110,7 @@ fun TourOverlay(nav: Nav) {
     if (!Tour.active) return
     val step = Tour.STEPS.getOrNull(Tour.step) ?: run { Tour.finish(); return }
     val last = Tour.step == Tour.STEPS.lastIndex
+    val wheel = AppState.settings.value.theme == "wheel"
     val hole = step.target?.let { Tour.targets[it] }
     val density = LocalDensity.current
     val pad = with(density) { 8.dp.toPx() }
@@ -165,13 +176,13 @@ fun TourOverlay(nav: Nav) {
                 Spacer(Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (!last) Text("Skip tour", style = body(14.sp, FontWeight.Bold, C.TextMid), modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { Tour.finish() }.padding(8.dp))
-                    else Text("Later", style = body(14.sp, FontWeight.Bold, C.TextMid), modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { Tour.finish() }.padding(8.dp))
+                    else if (!wheel) Text("Later", style = body(14.sp, FontWeight.Bold, C.TextMid), modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { Tour.finish() }.padding(8.dp))
                     Spacer(Modifier.weight(1f))
                     Box(
                         Modifier.height(44.dp).clip(RoundedCornerShape(22.dp)).background(C.Amber)
-                            .clickable { if (last) { Tour.finish(); nav.go(Route.QualitySetup) } else next() }.padding(horizontal = 22.dp),
+                            .clickable { if (last && !wheel) { Tour.finish(); nav.go(Route.QualitySetup) } else next() }.padding(horizontal = 22.dp),
                         contentAlignment = Alignment.Center,
-                    ) { Text(if (last) "Set it up" else if (Tour.step == 0) "Start" else "Next", style = body(15.sp, FontWeight.Bold, C.OnAccent)) }
+                    ) { Text(if (last && wheel) "Done" else if (last) "Set it up" else if (Tour.step == 0) "Start" else "Next", style = body(15.sp, FontWeight.Bold, C.OnAccent)) }
                 }
             }
         }

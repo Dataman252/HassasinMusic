@@ -189,6 +189,14 @@ object VolumeTwist {
         last.clear(); acc = 0f; frac = 0f
     }
 
+    /** The Wheel look turns the same volume; [fresh] = a new turn, so the volume is read again first. */
+    fun nudge(by: Int, fresh: Boolean) {
+        if (fresh || max <= 0) { max = readSteps(); cur = readStep().coerceIn(0, max) }
+        val to = (cur + by).coerceIn(0, max)
+        if (to == cur) { if (!atLimit) Haptics.limit(); atLimit = true; return }
+        atLimit = false; cur = to; frac = 0f; apply(to)
+    }
+
     private fun centre(ev: MotionEvent, skip: Int): Offset {
         var x = 0f; var y = 0f; var n = 0
         for (i in 0 until ev.pointerCount) if (i != skip) { x += ev.getX(i); y += ev.getY(i); n++ }

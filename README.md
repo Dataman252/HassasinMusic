@@ -20,7 +20,11 @@
   <img src="docs/screenshots/settings.png" width="24%" alt="Settings">
   <img src="docs/screenshots/haptics.png" width="24%" alt="Haptics">
 </p>
-<p align="center"><sub>Glow, Flow and the purple accent. Screenshots use made-up demo songs and covers.</sub></p>
+<p align="center">
+  <img src="docs/screenshots/player-wheel.png" width="24%" alt="Wheel look: now playing">
+  <img src="docs/screenshots/covers-wheel.png" width="24%" alt="Wheel look: flipping through the covers">
+</p>
+<p align="center"><sub>Glow, Flow, the purple accent and the Wheel look. Screenshots use made-up demo songs and covers.</sub></p>
 
 ## Features
 
@@ -63,7 +67,7 @@
 
 ### Lyrics and look
 - Synced lyrics from LRCLIB, fetched ahead of time. A Hinglish option shows Hindi lyrics in Roman letters.
-- Three looks: **Glow** (light from each cover), **Soft** (matte, raised controls) and **Flow** (full-screen cover that melts into its colour), with an **amber** (default), **purple** or **any colour you pick** on a colour wheel.
+- Four looks: **Glow** (light from each cover), **Soft** (matte, raised controls), **Flow** (full-screen cover that melts into its colour) and **Wheel** (a metal pocket player worked with one thumb: turn to scroll, press to choose, in five metals), with an **amber** (default), **purple** or **any colour you pick** on a colour wheel.
 - A live visualizer that also works over USB Direct, 7 seek-bar styles, and swipe the cover to change song.
 - Lock-screen player in your look, a home-screen widget, and notification controls with shuffle and repeat.
 

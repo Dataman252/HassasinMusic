@@ -130,6 +130,16 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.27.0" to listOf(
+            "New look: Wheel (Settings › Look). The player becomes a metal pocket player, worked with one thumb",
+            "Turn the wheel to move through playlists, artists, albums, songs, genres and folders. In long lists a quick turn jumps letter by letter",
+            "On Now playing the wheel is the volume. Press the middle to move in the song, shuffle, give stars or read the lyrics",
+            "Hold the middle for more choices, hold MENU for the first menu, hold the arrows to run through the song, hold play to play the whole album or list",
+            "Covers: flip through your albums with the wheel",
+            "Five metals, a dark or light screen, wheel speed and click sound are in Settings › Look",
+            "Fixed: with the app's resampler on, the next MP3 or AAC song could stay silent and playback stuck after a song ended",
+            "The clock and battery at the top stay readable when the phone uses its light theme",
+        ),
         "0.26.0" to listOf(
             "New DJ mode: tap DJ under the three dots on the player, or Settings › DJ mode",
             "Automix picks songs that fit by tempo, key and energy and mixes them on the beat. Good moments to mix shows every place the next song can come in, and Word play changes songs on a word both sing",

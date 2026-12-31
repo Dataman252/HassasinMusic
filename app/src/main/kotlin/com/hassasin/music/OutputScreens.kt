@@ -484,11 +484,12 @@ fun SettingsPageScreen(nav: Nav, key: String) {
                     item {
                         Column(Modifier.fillMaxWidth().raised().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text("Look", style = body(14.sp, FontWeight.Bold))
-                            Segmented(listOf("Glow", "Soft", "Flow"), when (s.theme) { "soft" -> 1; "flow" -> 2; else -> 0 }) { i -> AppState.update { it.copy(theme = listOf("glow", "soft", "flow")[i]) } }
-                            Text("Glow takes its light from each cover. Soft is matte and calm, with an indigo accent. Flow fills the screen with the cover and tints everything in its colour.", style = body(12.sp, color = C.TextMid))
+                            Segmented(listOf("Glow", "Soft", "Flow", "Wheel"), when (s.theme) { "soft" -> 1; "flow" -> 2; "wheel" -> 3; else -> 0 }) { i -> AppState.update { it.copy(theme = listOf("glow", "soft", "flow", "wheel")[i]) } }
+                            Text("Glow takes its light from each cover. Soft is matte and calm, with an indigo accent. Flow fills the screen with the cover and tints everything in its colour. Wheel turns the player into a metal pocket player: turn the wheel to scroll, press the middle to choose.", style = body(12.sp, color = C.TextMid))
+                            if (s.theme == "wheel") WheelLook(s)
                             Text("Accent", style = body(14.sp, FontWeight.Bold), modifier = Modifier.padding(top = 6.dp))
                             Segmented(listOf("Amber", "Purple", "Custom"), when (s.accent) { "purple" -> 1; "custom" -> 2; else -> 0 }) { i -> AppState.update { it.copy(accent = listOf("amber", "purple", "custom")[i]) } }
-                            Text(if (s.theme == "soft") "For Glow and Flow. Soft keeps its indigo." else "The colour of buttons, sliders and what is playing. Purple matches the dragon logo; Custom is any colour you like.", style = body(12.sp, color = C.TextMid))
+                            Text(if (s.theme == "soft") "For Glow, Flow and Wheel. Soft keeps its indigo." else "The colour of buttons, sliders and what is playing. Purple matches the dragon logo; Custom is any colour you like.", style = body(12.sp, color = C.TextMid))
                             if (s.accent == "custom") AccentPicker(s.accentCustom, s.accentRecent) { c -> AppState.update { it.copy(accent = "custom", accentCustom = c, accentRecent = (listOf(c) + it.accentRecent).distinctBy { x -> x and 0xFFFFFF }.take(6)) } }
                         }
                     }

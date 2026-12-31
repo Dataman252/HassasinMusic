@@ -85,6 +85,7 @@ import kotlin.math.abs
 
 @Composable
 fun PlayerScreen(nav: Nav) {
+    if (AppState.settings.collectAsState().value.theme == "wheel") return WheelScreen(nav)
     val st by Playback.state.collectAsState()
     val settings by AppState.settings.collectAsState()
     val stats by AppState.stats.collectAsState()

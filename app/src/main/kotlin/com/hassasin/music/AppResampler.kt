@@ -204,9 +204,11 @@ class AppResampler(
         }
     }
 
-    override fun onQueueEndOfStream() { produce(true) }
+    /** The end was handled. Media3 says "end of stream" again and again until this is empty; a second tail of silence each time would never end, and the next song would never start. */
+    private var finished = false
+    override fun onQueueEndOfStream() { if (!finished) { finished = true; produce(true) } }
 
-    override fun onFlush() { histLen = 0; pos = 0.0 }
+    override fun onFlush() { histLen = 0; pos = 0.0; finished = false }
 
-    override fun onReset() { histLen = 0; pos = 0.0; table = DoubleArray(0) }
+    override fun onReset() { histLen = 0; pos = 0.0; finished = false; table = DoubleArray(0) }
 }

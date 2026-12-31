@@ -67,6 +67,7 @@ private val CREDITS = listOf(
         Credit("ViPER4Android", "The families of effects in the Effects tab"),
         Credit("HiBy MSEB", "The idea of the Tuning sliders"),
         Credit("Flowie and NYX", "The feel of the Flow look and the visualizer"),
+        Credit("Classic pocket players", "Working everything with one wheel, for the Wheel look"),
     ),
 )
 

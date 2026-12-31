@@ -158,7 +158,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // The app is dark whatever the phone's own theme is, so the clock and battery on top stay white.
+        androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT).let { enableEdgeToEdge(it, it) }
         granted = hasAudioPermission()
         if (granted) lifecycleScope.launch {
             AppState.scan()
@@ -201,7 +202,7 @@ class MainActivity : ComponentActivity() {
 
     /** Two fingers twisted on the player turn the volume; the screen underneath gets a cancel and nothing more. */
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
-        val onPlayer = nav.stack.lastOrNull() == Route.Player
+        val onPlayer = nav.stack.lastOrNull() == Route.Player && AppState.settings.value.theme != "wheel"
         when (VolumeTwist.feed(ev, onPlayer)) {
             VolumeTwist.Result.START -> {
                 val c = android.view.MotionEvent.obtain(ev); c.action = android.view.MotionEvent.ACTION_CANCEL

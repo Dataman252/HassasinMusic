@@ -26,8 +26,14 @@ data class AppSettings(
     val autoLyrics: Boolean = true,
     /** Show Hindi lyrics in Roman letters (Hinglish). */
     val lyricsHinglish: Boolean = false,
-    /** "flow" (the cover fills the screen, default), "glow" (cover-coloured light) or "soft" (matte, indigo accent). */
+    /** "flow" (the cover fills the screen, default), "glow" (cover-coloured light), "soft" (matte, indigo accent) or "wheel" (a metal player worked with a wheel). */
     val theme: String = "flow",
+    /** The Wheel look: the metal, a light or dark screen, how far a turn goes (0-2), the key click, and whether its short guide was shown. */
+    val wheelFinish: String = "silver",
+    val wheelLight: Boolean = false,
+    val wheelSpeed: Int = 1,
+    val wheelSound: Boolean = true,
+    val wheelGuide: Boolean = false,
     /** Accent colour for Glow and Flow: "amber" (default), "purple" (the dragon logo's colour) or "custom". Soft keeps indigo. */
     val accent: String = "amber",
     /** The custom accent (ARGB), picked on the colour wheel. */

@@ -152,7 +152,8 @@ class LockActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setShowWhenLocked(true)
         setTurnScreenOn(false)
-        enableEdgeToEdge()
+        // The app is dark whatever the phone's own theme is, so the clock and battery on top stay white.
+        androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT).let { enableEdgeToEdge(it, it) }
         LockScreen.showing = WeakReference(this)
         LockScreen.shown(this)
         // Unlocked with a fingerprint or face: step aside.
