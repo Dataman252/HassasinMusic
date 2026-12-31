@@ -130,6 +130,9 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.27.1" to listOf(
+            "Wheel look: the album art on Now playing is much bigger, and so are the pictures in Covers",
+        ),
         "0.27.0" to listOf(
             "New look: Wheel (Settings › Look). The player becomes a metal pocket player, worked with one thumb",
             "Turn the wheel to move through playlists, artists, albums, songs, genres and folders. In long lists a quick turn jumps letter by letter",

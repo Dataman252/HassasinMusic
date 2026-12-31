@@ -129,7 +129,7 @@ fun WheelScreen(nav: Nav) {
     LaunchedEffect(Wheel.mode, hand.touched) { if (Wheel.mode != WMode.PLAY && Wheel.mode != WMode.WORDS) { delay(6000); hand.settle(); Wheel.mode = WMode.PLAY } }
 
     BoxWithConstraints(Modifier.fillMaxSize().metal(f).statusBarsPadding().navigationBarsPadding()) {
-        val wheel = minOf(maxWidth * 0.78f, maxHeight * 0.40f)
+        val wheel = minOf(maxWidth * 0.74f, maxHeight * 0.38f)
         Column(Modifier.fillMaxSize().padding(top = 10.dp, bottom = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Glass(f, ink, Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp).tourTarget("display")) {
                 Column(Modifier.fillMaxSize()) {
@@ -147,7 +147,7 @@ fun WheelScreen(nav: Nav) {
                 }
                 Wheel.letter?.let { l -> Box(Modifier.align(Alignment.Center).size(112.dp).shadow(18.dp, RoundedCornerShape(26.dp)).background(Brush.verticalGradient(listOf(Color(0xF22C303B), Color(0xF2141720))), RoundedCornerShape(26.dp)).border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(26.dp)), contentAlignment = Alignment.Center) { Text(l, style = display(54.sp, color = Color.White)) } }
             }
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(16.dp))
             Ring(f, wheel, hand, scope)
         }
     }
@@ -306,6 +306,7 @@ private fun Glass(f: WFinish, ink: WInk, m: Modifier, content: @Composable BoxSc
 private fun TitleLine(p: WPage, st: PlayState, ink: WInk) {
     Row(Modifier.fillMaxWidth().height(34.dp).drawBehind { drawRect(ink.line, Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx())) }.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(Wheel.note.ifEmpty { p.title }, style = body(14.sp, FontWeight.Bold, if (Wheel.note.isEmpty()) ink.hi else ink.signal), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        if (p.kind == Wheel.NOW && st.current != null) { Text(if (Takeover.isTakeover(st.current!!)) "Live" else "${st.index + 1} of ${st.queue.size}", style = mono(12.sp, color = ink.mid), maxLines = 1); Spacer(Modifier.width(10.dp)) }
         if (st.shuffle) { Ico(I.Shuffle, ink.signal, 15.dp, Modifier.semantics { contentDescription = "Shuffle on" }); Spacer(Modifier.width(9.dp)) }
         if (st.repeat > 0) { Ico(I.Repeat, ink.signal, 15.dp, Modifier.semantics { contentDescription = "Repeat" }); if (st.repeat == 2) Text("1", style = mono(9.sp, FontWeight.Bold, ink.signal)); Spacer(Modifier.width(9.dp)) }
         if (st.current != null) Ico(if (st.playing) I.Play else I.Pause, if (st.playing) ink.signal else ink.mid, 14.dp, Modifier.semantics { contentDescription = if (st.playing) "Playing" else "Paused" }, filled = true)
@@ -370,8 +371,8 @@ private fun CoverRow(p: WPage, hand: WheelHand, ink: WInk) {
     if (p.sel > l.lastIndex) p.sel = l.lastIndex
     val at by animateFloatAsState(p.sel.toFloat(), spring(dampingRatio = 0.9f, stiffness = 260f), label = "at"); val mid = at.roundToInt()
     BoxWithConstraints(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF05060A), Color(0xFF191D29), Color(0xFF07080C))))) {
-        val side = minOf(maxWidth * 0.56f, maxHeight * 0.52f, maxHeight - 150.dp).coerceAtLeast(80.dp)
-        Box(Modifier.fillMaxWidth().padding(top = maxHeight * 0.07f).height(side * 1.3f), contentAlignment = Alignment.TopCenter) {
+        val side = minOf(maxWidth * 0.68f, maxHeight * 0.59f, maxHeight - 140.dp).coerceAtLeast(80.dp)
+        Box(Modifier.fillMaxWidth().padding(top = maxHeight * 0.05f).height(side * 1.3f), contentAlignment = Alignment.TopCenter) {
             for (i in (mid - 4).coerceAtLeast(0)..(mid + 4).coerceAtMost(l.lastIndex)) key(l[i].key) { val b = rememberArtBitmap(l[i], 700)
                 Box(Modifier.zIndex(10f - abs(i - at)).size(side, side * 1.3f).graphicsLayer { val o = i - at; val e = o.coerceIn(-1f, 1f); translationX = (e * 0.62f + (o - e) * 0.26f) * side.toPx(); rotationY = -e * 58f; val z = 1f - abs(e) * 0.14f; scaleX = z; scaleY = z; cameraDistance = 14f * density; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.38f) }
                     .clickable(remember { MutableInteractionSource() }, null) { if (i == p.sel) hand.centre() else { p.sel = i; Wheel.notch(true) } }.semantics { contentDescription = "${l[i].title}, ${l[i].artist}" }) {
@@ -396,20 +397,16 @@ private fun CoverRow(p: WPage, hand: WheelHand, ink: WInk) {
 private fun NowFace(st: PlayState, t: Track, ink: WInk, hand: WheelHand) {
     val stats by AppState.stats.collectAsState(); val stars = stats[t.id]?.rating ?: 0; val take = Takeover.isTakeover(t); val takeArt by Takeover.art.collectAsState(); val own = rememberArtBitmap(albumOf(t)); val art = if (take) takeArt else own
     if (Wheel.mode == WMode.WORDS) { Words(st, t, ink, hand); return }
-    BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
-        val side = minOf(maxWidth * 0.80f, maxHeight - 156.dp).coerceAtLeast(90.dp)
-        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Spacer(Modifier.weight(1f)); val s = RoundedCornerShape(8.dp)
+    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+        // The cover gets all the room the words leave.
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 8.dp), contentAlignment = Alignment.Center) {
+            val side = minOf(maxWidth, maxHeight); val s = RoundedCornerShape(9.dp)
             Crossfade(t.id to art, animationSpec = tween(320), label = "art") { (_, b) -> Box(Modifier.size(side).shadow(16.dp, s).clip(s).background(Brush.linearGradient(listOf(Color(0xFF3A3F52), Color(0xFF1A1D28)))).border(1.dp, Color.White.copy(alpha = 0.16f), s), contentAlignment = Alignment.Center) { if (b != null) Image(b.asImageBitmap(), "Cover", Modifier.fillMaxSize(), contentScale = ContentScale.Crop) else Ico(I.Note, Color(0xFF9AA0B4), side * 0.3f) } }
-            Spacer(Modifier.weight(1f))
-            Text(if (take) t.title else ArtRepo.cleanSongTitle(t.title).ifBlank { t.title }, style = body(20.sp, FontWeight.Bold, ink.hi), maxLines = 1, modifier = Modifier.basicMarquee(initialDelayMillis = 1500))
+        }
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(if (take) t.title else ArtRepo.cleanSongTitle(t.title).ifBlank { t.title }, style = body(19.sp, FontWeight.Bold, ink.hi), maxLines = 1, modifier = Modifier.basicMarquee(initialDelayMillis = 1500))
             Text(listOf(t.artist.ifBlank { "Unknown artist" }, t.album).filter { it.isNotBlank() }.joinToString(" · "), style = body(14.sp, FontWeight.Medium, ink.mid), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Row(Modifier.fillMaxWidth().padding(top = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (take) "Live" else "${st.index + 1} of ${st.queue.size}", style = mono(11.sp, color = ink.low), modifier = Modifier.weight(1f))
-                if (stars > 0 && Wheel.mode != WMode.STARS) Text("★".repeat(stars), style = body(12.sp, color = ink.signal))
-                Text(if (take) "" else t.formatLabel, style = mono(11.sp, color = ink.low), maxLines = 1, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
-            }
-            Box(Modifier.fillMaxWidth().height(62.dp), contentAlignment = Alignment.Center) { Foot(st, t, stars, ink, hand) }
+            Box(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 6.dp).heightIn(min = 46.dp), contentAlignment = Alignment.Center) { Foot(st, t, stars, ink, hand) }
         }
     }
 }
@@ -424,7 +421,13 @@ private fun Foot(st: PlayState, t: Track, stars: Int, ink: WInk, hand: WheelHand
         loud && Wheel.mode == WMode.PLAY -> Column(Modifier.semantics { contentDescription = "Volume ${VolumeTwist.percent()}" }) { Row(verticalAlignment = Alignment.CenterVertically) { Ico(I.Volume, ink.signal, 18.dp); Spacer(Modifier.width(10.dp)); Bar({ VolumeTwist.level() }, ink, Modifier.weight(1f), null); Text("${VolumeTwist.percent()}", style = mono(13.sp, FontWeight.Bold, ink.hi), textAlign = TextAlign.End, modifier = Modifier.width(38.dp)) } }
         else -> { val seek = Wheel.mode == WMode.SEEK; val d = st.durationMs.coerceAtLeast(1); val pos = hand.mark ?: st.positionMs
             Column { Bar({ (pos.toFloat() / d).coerceIn(0f, 1f) }, ink, Modifier.fillMaxWidth().then(if (seek) Modifier.padding(horizontal = 2.dp) else Modifier), if (seek) C.Amber else null)
-                Row(Modifier.fillMaxWidth().padding(top = 6.dp)) { Text(fmtTime(pos), style = mono(12.sp, FontWeight.Bold, if (seek) ink.signal else ink.mid), modifier = Modifier.weight(1f)); if (seek) Text("Turn to move", style = body(12.sp, FontWeight.SemiBold, ink.mid)); Text("-" + fmtTime((st.durationMs - pos).coerceAtLeast(0)), style = mono(12.sp, FontWeight.Bold, ink.mid), textAlign = TextAlign.End, modifier = Modifier.weight(1f)) } } }
+                Row(Modifier.fillMaxWidth().padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(fmtTime(pos), style = mono(12.sp, FontWeight.Bold, if (seek) ink.signal else ink.mid))
+                    Row(Modifier.weight(1f).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                        if (seek) Text("Turn to move", style = body(12.sp, FontWeight.SemiBold, ink.mid), maxLines = 1)
+                        else { if (stars > 0) Text("★".repeat(stars) + "  ", style = body(12.sp, color = ink.signal), maxLines = 1); if (!Takeover.isTakeover(t)) Text(t.formatLabel, style = mono(11.sp, color = ink.low), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    }
+                    Text("-" + fmtTime((st.durationMs - pos).coerceAtLeast(0)), style = mono(12.sp, FontWeight.Bold, ink.mid)) } } }
     }
 }
 
