@@ -260,6 +260,9 @@ object I {
     const val Artist = "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0"
     const val Genre = "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"
     const val HiRes = "M3 12h3l3-8 4 16 3-8h5"
+    /** Stereo: a pair of speakers. Surround: a listener with sound from every side. */
+    const val Stereo = "M3 4h7v16H3zM14 4h7v16h-7zM6.5 15a1.8 1.8 0 1 0 0-3.6 1.8 1.8 0 0 0 0 3.6zM17.5 15a1.8 1.8 0 1 0 0-3.6 1.8 1.8 0 0 0 0 3.6zM6.5 7.5h.01M17.5 7.5h.01"
+    const val Surround = "M12 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM8 8a5.7 5.7 0 0 0 0 8M16 8a5.7 5.7 0 0 1 0 8M5 5a9.9 9.9 0 0 0 0 14M19 5a9.9 9.9 0 0 1 0 14"
     const val Playlist = "M3 6h12M3 12h12M3 18h8M17 18V8l4-2"
     const val Chart = "M4 20V10M10 20V4M16 20v-7M22 20H2"
     const val Clock = "M12 7v5l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z"

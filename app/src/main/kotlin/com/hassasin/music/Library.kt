@@ -30,12 +30,15 @@ data class Track(
     /** From the file's own header where we can read it (FLAC, WAV); 0 = unknown. */
     val sampleRate: Int,
     val bits: Int,
+    /** Sound channels in the file: 1 mono, 2 stereo, 6 = 5.1, 8 = 7.1; 0 = could not be read. */
+    val channels: Int = 0,
 ) {
     val folder: String get() = File(path).parent ?: ""
     val folderName: String get() = File(folder).name
     val albumKey: String get() = albumKeyOf(albumArtist.ifBlank { artist }, album, folder)
     val ext: String get() = path.substringAfterLast('.', "").uppercase(Locale.ROOT)
     val hiRes: Boolean get() = sampleRate > 48000 || bits > 16
+    val surround: Boolean get() = channels > 2
     val formatLabel: String
         get() = buildString {
             append(ext.ifBlank { mime.substringAfter('/').uppercase(Locale.ROOT) })
@@ -56,6 +59,24 @@ fun albumKeyOf(artist: String, album: String, folder: String): String {
     val a = album.trim().lowercase(Locale.ROOT)
     // Untagged files: each folder is its own "album".
     return if (a.isBlank() || a == "<unknown>") "folder:$folder" else "${artist.trim().lowercase(Locale.ROOT)}|$a"
+}
+
+/** Names for a file's channel layout. */
+object Channels {
+    /** "Stereo", "5.1", "7.1"… */
+    fun name(n: Int): String = when (n) {
+        0 -> "Unknown"; 1 -> "Mono"; 2 -> "Stereo"; 3 -> "3.0"; 4 -> "4.0"; 5 -> "5.0"; 6 -> "5.1"; 7 -> "6.1"; 8 -> "7.1"
+        else -> "$n channels"
+    }
+
+    /** "7.1 surround (8 channels)" for the details. */
+    fun long(n: Int): String = when {
+        n <= 0 -> "Unknown"; n == 1 -> "Mono (1 channel)"; n == 2 -> "Stereo (2 channels)"; n > 8 -> "Surround ($n channels)"
+        else -> "${name(n)} surround ($n channels)"
+    }
+
+    /** The name only where a song is not ordinary stereo: the tag on song rows. */
+    fun tag(n: Int): String? = if (n == 1 || n > 2) name(n) else null
 }
 
 object Library {
@@ -92,7 +113,8 @@ object Library {
                 val id = long(MediaStore.Audio.Media._ID)
                 val size = long(MediaStore.Audio.Media.SIZE)
                 val infoKey = "$path|$size"
-                val fmt = info[infoKey] ?: readFormat(path).also { info[infoKey] = it; infoChanged = true }
+                // Entries saved before 0.28.1 have no channel count (the fourth number): read those files once more.
+                val fmt = info[infoKey]?.takeIf { it.size >= 4 } ?: readFormat(path).also { info[infoKey] = it; infoChanged = true }
                 val isDsd = fmt.getOrElse(1) { 0 } == 1
                 val duration = long(MediaStore.Audio.Media.DURATION).takeIf { it > 0 } ?: fmt.getOrElse(2) { 0 }.toLong()
                 if (duration < minMs) continue
@@ -118,6 +140,7 @@ object Library {
                     bitrate = 0,
                     sampleRate = fmt.getOrElse(0) { 0 },
                     bits = 1,
+                    channels = fmt.getOrElse(3) { 0 },
                 ) else Track(
                     id = id,
                     uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id),
@@ -139,6 +162,7 @@ object Library {
                     bitrate = int(MediaStore.Audio.Media.BITRATE),
                     sampleRate = fmt.getOrElse(0) { 0 },
                     bits = fmt.getOrElse(1) { 0 },
+                    channels = fmt.getOrElse(3) { 0 },
                 )
             }
         }
@@ -147,7 +171,7 @@ object Library {
         return out
     }
 
-    /** Sample rate and bit depth from the file header: FLAC STREAMINFO or WAV fmt chunk. */
+    /** [sample rate, bit depth, duration in ms (DSD only), channels] from the file header: FLAC STREAMINFO or WAV fmt chunk. */
     fun readFormat(path: String): List<Int> = runCatching {
         RandomAccessFile(path, "r").use { f ->
             val head = ByteArray(4); f.readFully(head)
@@ -159,23 +183,51 @@ object Library {
                     val s = 4 + 10
                     val rate = ((b[s].toInt() and 0xFF) shl 12) or ((b[s + 1].toInt() and 0xFF) shl 4) or ((b[s + 2].toInt() and 0xF0) shr 4)
                     val bps = (((b[s + 2].toInt() and 0x01) shl 4) or ((b[s + 3].toInt() and 0xF0) shr 4)) + 1
-                    listOf(rate, bps)
+                    listOf(rate, bps, 0, ((b[s + 2].toInt() and 0x0E) shr 1) + 1)
                 }
                 tag == "RIFF" -> {
                     val b = ByteArray(32); f.seek(12); f.readFully(b)
-                    if (String(b, 0, 4, Charsets.ISO_8859_1) != "fmt ") listOf(0, 0) else {
+                    if (String(b, 0, 4, Charsets.ISO_8859_1) != "fmt ") listOf(0, 0, 0, androidChannels(path)) else {
                         fun u16(i: Int) = (b[i].toInt() and 0xFF) or ((b[i + 1].toInt() and 0xFF) shl 8)
                         val rate = u16(12) or (u16(14) shl 16)
-                        listOf(rate, u16(22))
+                        listOf(rate, u16(22), 0, u16(10))
                     }
                 }
                 // DSD: [DSD rate, 1 bit, duration in ms].
-                tag == "FRM8" || tag == "DSD " -> DsdFile.read(path)?.let { listOf(it.rate, 1, (it.durationUs / 1000).toInt()) } ?: listOf(0, 0)
-                tag.startsWith("ID3") || (head[0].toInt() and 0xFF) == 0xFF -> listOf(0, 0)
-                else -> listOf(0, 0)
+                tag == "FRM8" || tag == "DSD " -> DsdFile.read(path)?.let { listOf(it.rate, 1, (it.durationUs / 1000).toInt(), it.channels) } ?: listOf(0, 0, 0, 0)
+                tag.startsWith("ID3") || (head[0].toInt() and 0xFF) == 0xFF -> listOf(0, 0, 0, mp3Channels(f).takeIf { it > 0 } ?: androidChannels(path))
+                else -> listOf(0, 0, 0, androidChannels(path))
             }
         }
-    }.getOrDefault(listOf(0, 0))
+    }.getOrDefault(listOf(0, 0, 0, 0))
+
+    /** Mono or stereo from the first MP3 frame after the ID3 tag; 0 when there is no frame there. */
+    fun mp3Channels(f: RandomAccessFile): Int {
+        val h = ByteArray(10); f.seek(0); f.readFully(h)
+        var at = 0L
+        if (h[0] == 'I'.code.toByte() && h[1] == 'D'.code.toByte() && h[2] == '3'.code.toByte()) {
+            at = 10L + ((h[6].toInt() and 0x7F) shl 21 or ((h[7].toInt() and 0x7F) shl 14) or ((h[8].toInt() and 0x7F) shl 7) or (h[9].toInt() and 0x7F))
+        }
+        f.seek(at)
+        val b = ByteArray(4096); val n = f.read(b)
+        for (i in 0 until n - 3) {
+            // 11 sync bits, then a version and a layer that exist (layer III).
+            if ((b[i].toInt() and 0xFF) == 0xFF && (b[i + 1].toInt() and 0xE0) == 0xE0 && (b[i + 1].toInt() and 0x06) == 0x02 && (b[i + 1].toInt() and 0x18) != 0x08) {
+                return if ((b[i + 3].toInt() and 0xC0) == 0xC0) 1 else 2
+            }
+        }
+        return 0
+    }
+
+    /** What Android reads from the file (M4A, Ogg, Opus, AC-3…); 0 = it cannot tell. */
+    private fun androidChannels(path: String): Int = runCatching {
+        val ex = android.media.MediaExtractor()
+        try {
+            ex.setDataSource(path)
+            (0 until ex.trackCount).map { ex.getTrackFormat(it) }.firstOrNull { it.getString(android.media.MediaFormat.KEY_MIME)?.startsWith("audio/") == true }
+                ?.let { if (it.containsKey(android.media.MediaFormat.KEY_CHANNEL_COUNT)) it.getInteger(android.media.MediaFormat.KEY_CHANNEL_COUNT) else 0 } ?: 0
+        } finally { ex.release() }
+    }.getOrDefault(0)
 
     fun albums(tracks: List<Track>): List<Album> = tracks.groupBy { it.albumKey }.map { (key, list) ->
         val sorted = list.sortedWith(compareBy({ it.discNo }, { it.trackNo }, { it.title.lowercase(Locale.ROOT) }))

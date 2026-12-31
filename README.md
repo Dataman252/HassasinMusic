@@ -57,6 +57,7 @@
 ### Library
 - **Takeover:** YouTube, YouTube Music and other apps play through Hassasin's output, sound settings and volume knob. One tap on the player turns it on (Android asks each time); your own queue comes back when you stop.
 - **Volume Boost:** on Hi-Res Direct the volume goes past 100%, up to +12 dB. A limiter turns down only the loudest peaks so it never clips, and the knob glows red while boosting.
+- **Surround files (5.1, 7.1):** play as they are, or mixed to stereo by the app when Boost, the equalizer or a direct output needs it. Each song shows its layout, and the library has Stereo and Surround tabs.
 - **Pinch to resize, like Poweramp:** one size per pinch, from two columns of titles through small, medium and large covers to grids of 4, 3, 2 and 1 across. The list morphs under your fingers as you pinch. Albums and Artists keep their own sizes.
 - Tabs you can arrange: All songs, Recently played, Most played, Hi-Res, Albums, Artists, Genres, Folders, Recently added and Top rated.
 - Artist pages with the artist's photo, albums and every song.

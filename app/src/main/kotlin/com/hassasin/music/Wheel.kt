@@ -25,6 +25,12 @@ enum class WMode { PLAY, SEEK, SHUFFLE, STARS, WORDS }
 
 /** Where the wheel is: its pages, and what Now playing shows. Kept while other screens are open. */
 object Wheel {
+    private var way = 0; private var wayAt = 0L
+    /** Next (1) or previous (-1), remembered so the cover turns the same way. */
+    fun skip(d: Int) { way = d; wayAt = android.os.SystemClock.uptimeMillis(); if (d > 0) Playback.next() else Playback.previous() }
+    /** Which way the cover turns for a new song: the way of the button; else the way the queue went (a song that ran out goes on, so forward). */
+    fun wayTo(from: Int, to: Int, size: Int, shuffle: Boolean): Int = if (android.os.SystemClock.uptimeMillis() - wayAt < 2000 && way != 0) way else WheelTurn.wayOf(from, to, size, shuffle)
+
     const val NOW = "now"
     val stack = mutableStateListOf(WPage("main", "Hassasin Music"))
     val top: WPage get() = stack.last()
@@ -77,8 +83,8 @@ fun wheelRows(p: WPage, nav: Nav): List<WRow> {
             add(WRow("Search", next = true) { nav.go(Route.Search) })
             add(WRow("Settings", next = true) { Wheel.open(WPage("settings", "Settings")) })
         } }
-        "music" -> remember { listOf("Playlists" to "playlists", "Artists" to "artists", "Albums" to "albums", "Songs" to "all", "Genres" to "genres", "Folders" to "folders", "Recently added" to "recent", "Recently played" to "played", "Most played" to "most", "Top rated" to "top", "Hi-Res" to "hires")
-            .map { (n, k) -> WRow(n, next = true, tracks = if (k in setOf("all", "recent", "played", "most", "top", "hires")) ({ tracksFor(k, "", AppState.library.value, AppState.stats.value) }) else null) { Wheel.open(WPage(k, n)) } } }
+        "music" -> remember(lib) { val both = lib.tracks.any { it.surround }; listOf("Playlists" to "playlists", "Artists" to "artists", "Albums" to "albums", "Songs" to "all", "Genres" to "genres", "Folders" to "folders", "Recently added" to "recent", "Recently played" to "played", "Most played" to "most", "Top rated" to "top", "Hi-Res" to "hires", "Stereo" to "stereo", "Surround" to "surround").filter { both || it.second != "stereo" && it.second != "surround" }
+            .map { (n, k) -> WRow(n, next = true, tracks = if (k in setOf("all", "recent", "played", "most", "top", "hires", "stereo", "surround")) ({ tracksFor(k, "", AppState.library.value, AppState.stats.value) }) else null) { Wheel.open(WPage(k, n)) } } }
         "playlists" -> remember(lists, lib) { Playlists.list().map { l -> WRow(l.name, songs(l.paths.size), next = true, letter = { letterOf(l.name) }, tracks = { Playlists.tracks(l) }) { Wheel.open(WPage("playlist", l.name, "${l.id}")) } } }
         "playlist" -> remember(lists, lib) { Playlists.get(p.arg.toLong())?.let { trackRows(Playlists.tracks(it)) } ?: emptyList() }
         "artists" -> remember(lib) { Abc.sort(lib.tracks.flatMap { t -> Library.splitArtists(t.artist).map { it to t } }.groupBy({ it.first }, { it.second }).toList().filter { it.first.isNotBlank() }, { it.first })
@@ -108,6 +114,10 @@ fun wheelRows(p: WPage, nav: Nav): List<WRow> {
         )
         "look" -> remember { listOf(WRow("Wheel", "This one", value = "On") { Wheel.back() }) + listOf(Triple("flow", "Flow", "The cover fills the screen"), Triple("glow", "Glow", "Light from each cover"), Triple("soft", "Soft", "Matte and calm")).map { (k, n, s) -> WRow(n, s) { Wheel.home(); Wheel.now(); AppState.update { it.copy(theme = k) } } } }
         "covers", Wheel.NOW -> emptyList()
+        // Surround: the layouts first when there is more than one, then the songs of the one chosen.
+        "surround" -> { val by = remember(lib) { lib.tracks.filter { it.surround }.groupBy { it.channels }.toSortedMap() }
+            if (p.arg.isEmpty() && by.size > 1) remember(lib) { by.map { (ch, l) -> WRow("${Channels.name(ch)} surround", songs(l.size), next = true, tracks = { tracksFor("surround", "$ch", AppState.library.value, emptyMap()) }) { Wheel.open(WPage("surround", "${Channels.name(ch)} surround", "$ch")) } } }
+            else remember(lib, set.songSort, set.songSortDesc, p.arg) { trackRows(tracksFor("surround", p.arg, lib, emptyMap()), letters = true) } }
         // Ranked lists keep the order they had when the page was opened; a song that starts does not reshuffle them under the finger.
         else -> remember(lib, set.songSort, set.songSortDesc) { trackRows(tracksFor(p.kind, p.arg, lib, AppState.stats.value), letters = sortable(p.kind)) }
     }

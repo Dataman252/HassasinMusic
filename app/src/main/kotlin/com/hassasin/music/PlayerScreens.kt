@@ -890,7 +890,8 @@ fun QualityLine(t: Track) {
                 info.codec,
                 info.bits.takeIf { it > 0 }?.let { "$it-bit" },
                 info.sampleRate.takeIf { it > 0 }?.let { if (it > 1_000_000) "%.1f MHz".format(java.util.Locale.US, it / 1e6) else "${khz(it)} kHz" },
-                info.kbps.takeIf { it > 0 }?.let { "%,d kbps".format(java.util.Locale.US, it) },
+                // One strip has room for one of the two: surround and mono are worth more here than the bitrate (both are in the details).
+                Channels.tag(info.channels) ?: info.kbps.takeIf { it > 0 }?.let { "%,d kbps".format(java.util.Locale.US, it) },
             )
             parts.forEachIndexed { i, part ->
                 if (i > 0) Box(Modifier.padding(horizontal = 7.dp).size(width = 1.dp, height = 10.dp).background(Color.White.copy(alpha = 0.20f)))
@@ -912,7 +913,7 @@ fun QualityLine(t: Track) {
                 "Type" to if (info.lossless) "Lossless" else "Lossy (compressed)",
                 "Sample rate" to if (info.sampleRate > 0) "${khz(info.sampleRate)} kHz" else "Unknown",
                 "Bit depth" to if (info.bits > 0) "${info.bits}-bit" else if (info.lossless) "Not stored in the header" else "Not applicable",
-                "Channels" to when (info.channels) { 1 -> "Mono"; 2 -> "Stereo"; else -> "${info.channels} channels" },
+                "Channels" to Channels.long(info.channels),
                 "Bitrate" to if (info.kbps > 0) "%,d kbps".format(java.util.Locale.US, info.kbps) else "Unknown",
                 "File" to "%.1f MB · .%s".format(java.util.Locale.US, info.sizeMb, info.container.lowercase()),
             ).forEach { (k, v) -> DetailRow(k, v) }
@@ -937,6 +938,13 @@ fun QualityLine(t: Track) {
                 else -> mode.title
             })
             DetailRow("Decoder", "$decKind\n$decLine")
+            // Surround on two speakers: who mixes it down, and that nothing is left out.
+            if (info.channels > 2) DetailRow("Heard as", when {
+                st.usb || st.phoneDirect -> "Stereo: the app mixes the ${info.channels} channels to two"
+                path.offload -> "${Channels.name(info.channels)}, decoded by the audio chip"
+                path.trackChannels == 2 -> "Stereo: the app mixes the ${info.channels} channels to two, for the volume boost or effects"
+                else -> "${Channels.name(info.channels)} handed to Android, which fits it to your speaker or headphones"
+            })
             if (st.usb) {
                 DetailRow("Sent as", "${khz(st.dacRate)} kHz ${if (st.untouched) "untouched samples" else "32-bit, after the app's effects"}")
                 DetailRow("Plays on", "${st.dacName.ifBlank { "USB DAC" }} directly, skipping Android's mixer and the phone's tuning")

@@ -532,7 +532,7 @@ fun SizeStepper(title: String, kind: String, s: AppSettings) {
 
 /** "6:18 · FLAC · ▶ 3" for a song row. */
 fun songMeta(t: Track, plays: Int): String =
-    listOfNotNull(fmtTime(t.durationMs), t.path.substringAfterLast('.', "").uppercase().takeIf { it.length in 2..5 }, if (plays > 0) "▶ $plays" else null).joinToString(" · ")
+    listOfNotNull(fmtTime(t.durationMs), t.path.substringAfterLast('.', "").uppercase().takeIf { it.length in 2..5 }, Channels.tag(t.channels), if (plays > 0) "▶ $plays" else null).joinToString(" · ")
 
 /** "12 songs · 48:10 · 2015" for an album row. */
 fun albumMeta(a: Album): String =

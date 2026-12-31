@@ -50,4 +50,8 @@ class WheelTest {
         assertEquals(3, WheelTurn.letter(l, 1, 1)); assertEquals(4, WheelTurn.letter(l, 2, 2)); assertEquals(7, WheelTurn.letter(l, 0, 9))
         assertEquals(3, WheelTurn.letter(l, 6, -1)); assertEquals(1, WheelTurn.letter(l, 6, -2)); assertEquals(0, WheelTurn.letter(l, 3, -9)); assertEquals(0, WheelTurn.letter(emptyList(), 0, 1))
     }
+
+    @Test fun coverTurnsTheWayTheQueueWent() {
+        assertEquals(1, WheelTurn.wayOf(3, 4, 10, false)); assertEquals(-1, WheelTurn.wayOf(4, 3, 10, false)); assertEquals(1, WheelTurn.wayOf(9, 0, 10, false)); assertEquals(1, WheelTurn.wayOf(8, 2, 10, true))
+    }
 }

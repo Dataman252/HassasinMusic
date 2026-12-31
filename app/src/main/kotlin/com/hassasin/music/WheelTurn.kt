@@ -51,6 +51,8 @@ class WheelTurn {
     }
 
     companion object {
+        /** Which way the queue went from one song to another; past the end it starts again, which is still forward. */
+        fun wayOf(from: Int, to: Int, size: Int, shuffle: Boolean): Int = if (!shuffle && to < from && !(to == 0 && from == size - 1)) -1 else 1
         const val PER_ROW = 18f
         const val PER_LETTER = 26f
         const val SLOP = 9f

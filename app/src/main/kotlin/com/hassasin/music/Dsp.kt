@@ -273,7 +273,7 @@ object SoundState {
  * with TPDF dither. When no effect is on, the engine takes itself out of the chain.
  */
 @OptIn(UnstableApi::class)
-class SoundEngine(private val forUsb: Boolean) : BaseAudioProcessor() {
+class SoundEngine(private val forUsb: Boolean, private val boostDb: () -> Double = { if (forUsb) 0.0 else Dvc.mixerBoostDb() }) : BaseAudioProcessor() {
     companion object {
         /** The Android-output engine is in the chain (set when the sink configures it). */
         @Volatile var mixerActive = false
@@ -290,11 +290,13 @@ class SoundEngine(private val forUsb: Boolean) : BaseAudioProcessor() {
     private var fx: FxChain? = null
     private val fxOut = DoubleArray(2)
     private var bypass = false
+    /** The sound in front was mixed down from surround and can go over full scale: the limiter must run (see [StereoDownmix]). */
+    @Volatile var folded = false
     private var env = 1.0
     private var rand = 12345L
 
     // Offload hands the compressed file to the phone's chip, so the app cannot process it: effects pause there.
-    fun wantsActive(): Boolean = (Eq.anyEffect(SoundState.settings, forUsb) || (!forUsb && Dvc.mixerBoostDb() > 0)) && (forUsb || AppState.settings.value.output != "offload")
+    fun wantsActive(): Boolean = (Eq.anyEffect(SoundState.settings, forUsb) || boostDb() > 0) && (forUsb || AppState.settings.value.output != "offload")
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (!forUsb) mixerActive = wantsActive()
@@ -360,10 +362,10 @@ class SoundEngine(private val forUsb: Boolean) : BaseAudioProcessor() {
         val inp = inputBuffer.order(ByteOrder.LITTLE_ENDIAN)
         val release = 1.0 - 1.0 / (0.08 * inputAudioFormat.sampleRate)
         // Volume Boost on Android's mixer (Phone output): gain here, held under the ceiling by the limiter.
-        val boost = if (forUsb) 1.0 else 10.0.pow(Dvc.mixerBoostDb() / 20.0)
-        val pass = bypass && boost == 1.0
+        val boost = 10.0.pow(boostDb() / 20.0)
+        val pass = bypass && boost == 1.0 && !folded
         val gain = preGain * boost
-        val limit = limiter || boost > 1.0
+        val limit = limiter || boost > 1.0 || folded
         var over = 0.0
         for (f in 0 until frames) {
             var l = read(inp, enc)
@@ -397,7 +399,7 @@ class SoundEngine(private val forUsb: Boolean) : BaseAudioProcessor() {
             }
         }
         out.flip()
-        if (over > 1.0 && boost == 1.0) ClipMeter.report(over)
+        if (over > 1.0 && boost == 1.0 && !folded) ClipMeter.report(over)
     }
 
     override fun onFlush() {

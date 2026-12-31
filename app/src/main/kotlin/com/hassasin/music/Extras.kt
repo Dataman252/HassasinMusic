@@ -130,6 +130,12 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.28.1" to listOf(
+            "Wheel look: next and previous turn the cover away and swing the other one in, like flipping through Covers",
+            "Fixed: surround songs (5.1, 7.1) went silent when the volume went above 100%, or with the equalizer or an effect on",
+            "Now playing shows whether a song is mono, stereo, 5.1 or 7.1; its details say who mixes surround down to your speakers",
+            "New library tabs: Stereo and Surround. Surround can show one layout at a time",
+        ),
         "0.28.0" to listOf(
             "Wheel look: real depth. The screen, the wheel, the middle button, the cover and the chosen row stand out of the metal or sink into it, lit from the top left",
             "Prefer it plain? Choose the Flat style to keep the wheel as it was",

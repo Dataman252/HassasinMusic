@@ -303,6 +303,10 @@ private fun tracksDefault(kind: String, arg: String, lib: LibraryData, stats: Ma
         "folder" -> folderOrder(t.filter { it.folder == arg })
         "genre" -> Abc.sort(t.filter { it.genre == arg }, { Abc.title(it.title) })
         "hires" -> Abc.sort(t.filter { it.hiRes }, { Abc.title(it.title) })
+        // Every song is in one of these two: Stereo also holds mono (marked on its row) and files that could not be read.
+        "stereo" -> Abc.sort(t.filter { !it.surround }, { Abc.title(it.title) })
+        // [arg]: one layout only (its number of channels).
+        "surround" -> Abc.sort(t.filter { it.surround && (arg.isEmpty() || it.channels.toString() == arg) }, { Abc.title(it.title) })
         "top" -> t.filter { (stats[it.id]?.rating ?: 0) >= 4 }.sortedByDescending { stats[it.id]?.rating ?: 0 }
         "most" -> t.filter { (stats[it.id]?.plays ?: 0) > 0 }.sortedByDescending { stats[it.id]?.plays ?: 0 }.take(100)
         "played" -> t.filter { (stats[it.id]?.lastPlayed ?: 0) > 0 }.sortedByDescending { stats[it.id]?.lastPlayed ?: 0 }.take(100)
@@ -476,7 +480,7 @@ data class LibTab(val label: String, val icon: String, val kind: String)
 /** Every library tab, in the default order; people arrange and hide them (Arrange). */
 val LIB_TABS = listOf(
     LibTab("All songs", I.Note, "all"), LibTab("Recently added", I.Plus, "recent"), LibTab("Recently played", I.Clock, "played"),
-    LibTab("Most played", I.Chart, "most"), LibTab("Hi-Res", I.HiRes, "hires"), LibTab("Albums", I.Album, "albums"),
+    LibTab("Most played", I.Chart, "most"), LibTab("Hi-Res", I.HiRes, "hires"), LibTab("Stereo", I.Stereo, "stereo"), LibTab("Surround", I.Surround, "surround"), LibTab("Albums", I.Album, "albums"),
     LibTab("Artists", I.Artist, "artists"), LibTab("Playlists", I.Playlist, "playlists"), LibTab("Folders", I.Folder, "folders"), LibTab("Top rated", I.Star, "top"),
     LibTab("Genres", I.Genre, "genres"),
 )
@@ -495,7 +499,8 @@ fun LibraryHub(nav: Nav) {
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var refreshing by remember { mutableStateOf(false) }
     val set by AppState.settings.collectAsState()
-    val vis = remember(set.libraryTabs, set.hiddenTabs) { LibTabs.visible(set) }
+    // Stereo and Surround only where there is surround: otherwise one is empty and the other is All songs again.
+    val vis = remember(set.libraryTabs, set.hiddenTabs, lib) { LibTabs.visible(set).let { v -> if (lib.tracks.any { it.surround }) v else v.filter { it.kind != "stereo" && it.kind != "surround" }.ifEmpty { listOf(LIB_TABS.first()) } } }
     val curKind = vis.firstOrNull { it.kind == set.libraryTab }?.kind ?: vis.first().kind
     Backdrop(Color(0xFF1B1F4A), Color(0xFF3D5BFF)) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -574,7 +579,11 @@ fun LibraryHub(nav: Nav) {
                     else -> {
                         val kind = tab
                         val sort = AppState.settings.collectAsState().value.let { it.songSort + it.songSortDesc }
-                        val tracks = remember(lib, stats, kind, sort) { tracksFor(kind, "", lib, stats) }
+                        // Surround: all of it, or one layout (5.1, 7.1…).
+                        val layouts = remember(lib, kind) { if (kind == "surround") lib.tracks.filter { it.surround }.groupingBy { it.channels }.eachCount().toSortedMap() else emptyMap() }
+                        var picked by androidx.compose.runtime.saveable.rememberSaveable(kind) { mutableStateOf(0) }
+                        val layout = if (picked in layouts) picked else 0
+                        val tracks = remember(lib, stats, kind, sort, layout) { tracksFor(kind, if (layout > 0) "$layout" else "", lib, stats) }
                         androidx.compose.runtime.LaunchedEffect(tracks) { Select.pool = tracks }
                         // Pinch to resize (Poweramp's sizes); every song tab shares one size.
                         ZoomPane(
@@ -589,7 +598,7 @@ fun LibraryHub(nav: Nav) {
                                     pic = { m, s, c -> ArtBox(albumOf(t), s, c, m) },
                                 )
                             },
-                            header = { inset -> SongsHeader(kind, tracks, inset) },
+                            header = { inset -> Column { if (layouts.size > 1) LayoutChips(layouts, layout, inset) { picked = it }; SongsHeader(kind, tracks, inset) } },
                             letter = { i -> if (sortable(kind)) tracks.getOrNull(i)?.let(::songLetter) else null },
                         )
                     }
@@ -636,6 +645,15 @@ internal fun GroupList(nav: Nav, kind: String, lib: LibraryData) {
 }
 
 /** Song count, sort and Play / Shuffle above the songs (list or grid). */
+/** "All · 5.1 · 7.1": which surround layout the list shows, each with its number of songs. */
+@Composable
+private fun LayoutChips(layouts: Map<Int, Int>, now: Int, inset: androidx.compose.ui.unit.Dp, pick: (Int) -> Unit) {
+    LazyRow(contentPadding = PaddingValues(horizontal = inset), horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 12.dp)) {
+        item { Chip("All ${layouts.values.sum()}", now == 0) { pick(0) } }
+        items(layouts.toList(), key = { it.first }) { (ch, n) -> Chip("${Channels.name(ch)} · $n", now == ch) { pick(ch) } }
+    }
+}
+
 @Composable
 private fun SongsHeader(kind: String, tracks: List<Track>, inset: androidx.compose.ui.unit.Dp) {
     Column {
@@ -647,7 +665,7 @@ private fun SongsHeader(kind: String, tracks: List<Track>, inset: androidx.compo
             PlayShuffleRow(tracks, inset)
             Spacer(Modifier.height(8.dp))
         } else Text(
-            when (kind) { "top" -> "Rate songs 4 or 5 stars on the player to see them here."; "most", "played" -> "Songs you play show up here."; else -> "Nothing here yet." },
+            when (kind) { "top" -> "Rate songs 4 or 5 stars on the player to see them here."; "most", "played" -> "Songs you play show up here."; "surround" -> "No surround songs (5.1, 7.1…) in your library."; else -> "Nothing here yet." },
             style = body(14.sp, color = C.TextMid), modifier = Modifier.padding(20.dp),
         )
     }

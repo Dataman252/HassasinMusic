@@ -66,6 +66,7 @@ class FlacOffloadSink(private val inner: AudioSink) : ForwardingAudioSink(inner)
         val s = AppState.settings.value
         if (s.output != "offload" || Playback.callActive || UsbLive.active) return false
         if (Eq.anyEffect(SoundState.settings, false)) return false
+        if (format.channelCount > 2) return false   // chipFormat asks for mono or stereo
         return chipCanPlay(format.sampleRate, format.channelCount)
     }
 

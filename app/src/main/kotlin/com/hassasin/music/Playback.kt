@@ -69,7 +69,8 @@ private class MusicRenderersFactory(context: Context) : DefaultRenderersFactory(
 
     override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink {
         // Phone / Battery saver: 16-bit with the app's effects. Hi-Res: 32-bit float for hi-res files.
-        // The app's resampler (when switched on) runs first, then the effects engine.
+        // Surround is mixed to stereo first, only while the effects engine needs it; then the app's resampler
+        // (when switched on), then the engine.
         val engineTuned = SoundEngine(forUsb = false)
         val engineHires = SoundEngine(forUsb = false)
         // Takeover on the Phone output: ask for the "deep buffer" music output, where the phone's own speaker
@@ -80,12 +81,12 @@ private class MusicRenderersFactory(context: Context) : DefaultRenderersFactory(
         }
         val tuned = DefaultAudioSink.Builder(context)
             .setAudioTrackProvider(trackProvider)
-            .setAudioProcessors(arrayOf(AppResampler(context, floatSink = false, engine = engineTuned), engineTuned))
+            .setAudioProcessors(arrayOf(StereoDownmix(engineTuned), AppResampler(context, floatSink = false, engine = engineTuned), engineTuned))
             .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
             .build()
         val hires = DefaultAudioSink.Builder(context)
             .setAudioTrackProvider(trackProvider)
-            .setAudioProcessors(arrayOf(AppResampler(context, floatSink = true, engine = engineHires), engineHires))
+            .setAudioProcessors(arrayOf(StereoDownmix(engineHires), AppResampler(context, floatSink = true, engine = engineHires), engineHires))
             .setEnableFloatOutput(true)
             .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
             .build()
@@ -354,6 +355,9 @@ object Playback {
     }
 
     fun next() { if (Takeover.active) { Takeover.control("next"); return }; if (player.hasNextMediaItem()) player.seekToNextMediaItem() }
+
+    /** The songs before and after this one, in the order they will play. */
+    fun beside(): List<Track> = if (Takeover.active) emptyList() else listOf(player.nextMediaItemIndex, player.previousMediaItemIndex).mapNotNull { state.value.queue.getOrNull(it) }
 
     /** Back to the start of the track, or to the previous track in the first 3 seconds. */
     fun previous() { if (Takeover.active) { Takeover.control("previous"); return }; if (player.currentPosition > 3000 || !player.hasPreviousMediaItem()) player.seekTo(0) else player.seekToPreviousMediaItem() }

@@ -183,13 +183,13 @@ object Quality {
         "raw" to ("WAV" to "Uncompressed PCM"), "wav" to ("WAV" to "Uncompressed PCM"),
         "mpeg" to ("MP3" to "MPEG Layer III"), "mp4a-latm" to ("AAC" to "Advanced Audio Coding"),
         "opus" to ("Opus" to "Opus"), "vorbis" to ("Vorbis" to "Ogg Vorbis"), "ac3" to ("AC-3" to "Dolby Digital"),
-        "eac3" to ("E-AC-3" to "Dolby Digital Plus"), "x-ape" to ("APE" to "Monkey's Audio"), "x-ms-wma" to ("WMA" to "Windows Media Audio"),
+        "eac3" to ("E-AC-3" to "Dolby Digital Plus"), "eac3-joc" to ("E-AC-3" to "Dolby Digital Plus with Atmos"), "x-ape" to ("APE" to "Monkey's Audio"), "x-ms-wma" to ("WMA" to "Windows Media Audio"),
         "dsd" to ("DSD" to "Direct Stream Digital"),
     )
 
     /** Reads the file's own format (cached). Bit depth comes from the header for FLAC/WAV. */
     fun of(t: Track): QualityInfo = cache.getOrPut(t.id) {
-        var mime = t.mime; var rate = t.sampleRate; var ch = 2; var br = t.bitrate
+        var mime = t.mime; var rate = t.sampleRate; var ch = t.channels; var br = t.bitrate
         if (t.bits == 1) {
             val d = DsdFile.read(t.path)
             val size = File(t.path).length().takeIf { it > 0 } ?: t.sizeBytes
@@ -203,7 +203,7 @@ object Quality {
                 (0 until ex.trackCount).map { ex.getTrackFormat(it) }.firstOrNull { it.getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true }?.let { f ->
                     mime = f.getString(MediaFormat.KEY_MIME) ?: mime
                     if (rate == 0 && f.containsKey(MediaFormat.KEY_SAMPLE_RATE)) rate = f.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-                    if (f.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) ch = f.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                    if (ch == 0 && f.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) ch = f.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
                     if (f.containsKey(MediaFormat.KEY_BIT_RATE)) br = f.getInteger(MediaFormat.KEY_BIT_RATE)
                 }
             } finally { ex.release() }

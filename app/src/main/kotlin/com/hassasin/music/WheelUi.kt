@@ -220,7 +220,7 @@ private fun Ring(f: WFinish, surface: Int, deep: Float, d: Dp, hand: WheelHand, 
                             }
                             continue }
                         val c = e.changes.firstOrNull { it.id == first.id } ?: break; now = c.uptimeMillis
-                        if (!c.pressed) { val taken = c.isConsumed; c.consume(); if (!taken && !held && !turner.turning) { Wheel.notch(true); when (zone) { WheelTurn.Zone.MENU -> hand.menu(); WheelTurn.Zone.CENTRE -> hand.centre(); WheelTurn.Zone.PLAY -> hand.play(); WheelTurn.Zone.NEXT -> { hand.touched++; if (Wheel.top.kind == "covers") hand.turn(1, false, true) else Playback.next() }; else -> { hand.touched++; if (Wheel.top.kind == "covers") hand.turn(-1, false, true) else Playback.previous() } } }; break }
+                        if (!c.pressed) { val taken = c.isConsumed; c.consume(); if (!taken && !held && !turner.turning) { Wheel.notch(true); when (zone) { WheelTurn.Zone.MENU -> hand.menu(); WheelTurn.Zone.CENTRE -> hand.centre(); WheelTurn.Zone.PLAY -> hand.play(); WheelTurn.Zone.NEXT -> { hand.touched++; if (Wheel.top.kind == "covers") hand.turn(1, false, true) else Wheel.skip(1) }; else -> { hand.touched++; if (Wheel.top.kind == "covers") hand.turn(-1, false, true) else Wheel.skip(-1) } } }; break }
                         c.consume(); if (zone == WheelTurn.Zone.CENTRE || held) continue
                         val q = rel(c.position); finger = c.position
                         // Close to the middle an angle says nothing.
@@ -240,7 +240,7 @@ private fun Ring(f: WFinish, surface: Int, deep: Float, d: Dp, hand: WheelHand, 
             Mark(NEXT, f.print, cut, if (f.ringLight) 1.2.dp else (-1.2).dp, Modifier.align(Alignment.Center).offset(x = at)); Mark(PREV, f.print, cut, if (f.ringLight) 1.2.dp else (-1.2).dp, Modifier.align(Alignment.Center).offset(x = -at)); Mark(PLAY, f.print, cut, if (f.ringLight) 1.2.dp else (-1.2).dp, Modifier.align(Alignment.Center).offset(y = at))
             // The same five buttons for screen readers.
             @Composable fun BoxScope.say(what: String, x: Dp, y: Dp, act: () -> Unit) { Box(Modifier.align(Alignment.Center).offset(x, y).size(56.dp).semantics { role = Role.Button; contentDescription = what; onClick { act(); true } }) }
-            say("Menu, back", 0.dp, -at) { hand.menu() }; say("Next song", at, 0.dp) { Playback.next() }; say("Previous song", -at, 0.dp) { Playback.previous() }; say("Play or pause", 0.dp, at) { hand.play() }
+            say("Menu, back", 0.dp, -at) { hand.menu() }; say("Next song", at, 0.dp) { Wheel.skip(1) }; say("Previous song", -at, 0.dp) { Wheel.skip(-1) }; say("Play or pause", 0.dp, at) { hand.play() }
             Box(Modifier.align(Alignment.Center).size(d * INNER).tourTarget("centre").semantics { role = Role.Button; contentDescription = "Choose"; onClick { hand.centre(); true } })
         }
     }
@@ -349,7 +349,7 @@ private fun CoverRow(p: WPage, hand: WheelHand, ink: WInk) {
         val side = minOf(maxWidth * 0.68f, maxHeight * 0.59f, maxHeight - 140.dp).coerceAtLeast(80.dp)
         Box(Modifier.fillMaxWidth().padding(top = maxHeight * 0.05f).height(side * 1.3f), contentAlignment = Alignment.TopCenter) {
             for (i in (mid - 4).coerceAtLeast(0)..(mid + 4).coerceAtMost(l.lastIndex)) key(l[i].key) { val b = rememberArtBitmap(l[i], 700)
-                Box(Modifier.zIndex(10f - abs(i - at)).size(side, side * 1.3f).graphicsLayer { val o = i - at; val e = o.coerceIn(-1f, 1f); translationX = (e * 0.62f + (o - e) * 0.26f) * side.toPx(); rotationY = -e * 58f; val z = 1f - abs(e) * 0.14f; scaleX = z; scaleY = z; cameraDistance = 14f * density; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.38f) }
+                Box(Modifier.zIndex(10f - abs(i - at)).size(side, side * 1.3f).graphicsLayer { flip(i - at, side.toPx()); transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.38f) }
                     .clickable(remember { MutableInteractionSource() }, null) { if (i == p.sel) hand.centre() else { p.sel = i; Wheel.notch(true) } }.semantics { contentDescription = "${l[i].title}, ${l[i].artist}" }) {
                     @Composable fun face(mm: Modifier) { Box(mm.size(side).background(Brush.linearGradient(listOf(Color(0xFF3A3F52), Color(0xFF1A1D28)))), contentAlignment = Alignment.Center) { if (b != null) Image(b.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) else Ico(I.Note, Color(0xFF9AA0B4), side * 0.3f) } }
                     face(Modifier.border(1.dp, Color.White.copy(alpha = 0.16f)))
@@ -370,13 +370,12 @@ private fun CoverRow(p: WPage, hand: WheelHand, ink: WInk) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun NowFace(st: PlayState, t: Track, ink: WInk, deep: Float, hand: WheelHand) {
-    val stats by AppState.stats.collectAsState(); val stars = stats[t.id]?.rating ?: 0; val take = Takeover.isTakeover(t); val takeArt by Takeover.art.collectAsState(); val own = rememberArtBitmap(albumOf(t)); val art = if (take) takeArt else own
+    val stats by AppState.stats.collectAsState(); val stars = stats[t.id]?.rating ?: 0; val take = Takeover.isTakeover(t)
     if (Wheel.mode == WMode.WORDS) { Words(st, t, ink, hand); return }
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         // The cover gets all the room the words leave.
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 8.dp), contentAlignment = Alignment.Center) {
-            val side = minOf(maxWidth, maxHeight); val s = RoundedCornerShape(9.dp)
-            Crossfade(t.id to art, animationSpec = tween(320), label = "art") { (_, b) -> Box(Modifier.size(side).then(if (ink.flat) Modifier.shadow(16.dp, s) else Modifier.drawBehind { val u = 1.dp.toPx(); lift(Offset.Zero, size, 9 * u, ink.bottom, ink.edgeLight, ink.edgeDark, 5 * u * deep, 10 * u) }).clip(s).background(Brush.linearGradient(listOf(Color(0xFF3A3F52), Color(0xFF1A1D28)))).border(1.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = 0.45f), Color.White.copy(alpha = 0.06f), Color.Black.copy(alpha = 0.35f))), s), contentAlignment = Alignment.Center) { if (b != null) Image(b.asImageBitmap(), "Cover", Modifier.fillMaxSize(), contentScale = ContentScale.Crop) else Ico(I.Note, Color(0xFF9AA0B4), side * 0.3f) } }
+            TurningCover(st, t, minOf(maxWidth, maxHeight), ink, deep)
         }
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(if (take) t.title else ArtRepo.cleanSongTitle(t.title).ifBlank { t.title }, style = body(19.sp, FontWeight.Bold, ink.hi), maxLines = 1, modifier = Modifier.basicMarquee(initialDelayMillis = 1500))
@@ -385,6 +384,34 @@ private fun NowFace(st: PlayState, t: Track, ink: WInk, deep: Float, hand: Wheel
         }
     }
 }
+
+/** One cover of the turn: its place in the row, and its song. */
+private class Leaf(val n: Int, val t: Track)
+
+/** The cover. Next and previous turn it away to the side while the other one swings in, the way the Covers page moves. */
+@Composable
+private fun TurningCover(st: PlayState, t: Track, side: Dp, ink: WInk, deep: Float) {
+    val leaves = remember { mutableStateListOf(Leaf(0, t)) }; var aim by remember { mutableIntStateOf(0) }; var was by remember { mutableIntStateOf(st.index) }; val sharp = AppState.settings.collectAsState().value.artSharpness
+    LaunchedEffect(t.id) {
+        if (leaves.none { it.n == aim && it.t.id == t.id }) { val to = aim + Wheel.wayTo(was, st.index, st.queue.size, st.shuffle); leaves.removeAll { it.n == to || abs(it.n - to) > 3 }; leaves.add(Leaf(to, t)); aim = to }
+        was = st.index
+        // The covers on both sides are ready before anybody asks for them.
+        delay(250); Playback.beside().mapNotNull { albumOf(it) }.distinctBy { it.key }.forEach { a -> ArtRepo.bitmap(a, 1000)?.let { b -> if (sharp != 0) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Sharpen.apply(a.key, b, sharp) } } }
+    }
+    val at by animateFloatAsState(aim.toFloat(), spring(dampingRatio = 0.9f, stiffness = 260f), label = "cover") { leaves.removeAll { it.n != aim } }
+    val takeArt by Takeover.art.collectAsState(); val s = RoundedCornerShape(9.dp)
+    leaves.forEach { l -> key(l.n) {
+        val own = rememberArtBitmap(albumOf(l.t)); val art = if (Takeover.isTakeover(l.t)) takeArt else own; val front = l.n == aim
+        var held by remember(l.t.id) { mutableStateOf(art) }; if (front) SideEffect { held = art }
+        Box(Modifier.zIndex(10f - abs(l.n - at)).size(side).graphicsLayer { flip(l.n - at, side.toPx()); alpha = ((1f - abs(l.n - at)) / 0.45f).coerceIn(0f, 1f); compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha }) {
+            Crossfade(if (front) art else held, animationSpec = tween(320), label = "art") { b -> Box(Modifier.size(side).then(if (ink.flat) Modifier.shadow(16.dp, s) else Modifier.drawBehind { val u = 1.dp.toPx(); lift(Offset.Zero, size, 9 * u, ink.bottom, ink.edgeLight, ink.edgeDark, 5 * u * deep, 10 * u) }).clip(s).background(Brush.linearGradient(listOf(Color(0xFF3A3F52), Color(0xFF1A1D28)))).border(1.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = 0.45f), Color.White.copy(alpha = 0.06f), Color.Black.copy(alpha = 0.35f))), s), contentAlignment = Alignment.Center) {
+                if (b != null) Image(b.asImageBitmap(), if (front) "Cover" else null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) else Ico(I.Note, Color(0xFF9AA0B4), side * 0.3f) } }
+        }
+    } }
+}
+
+/** A cover [o] places from the middle: turned towards it, pushed aside and a little smaller. */
+private fun androidx.compose.ui.graphics.GraphicsLayerScope.flip(o: Float, side: Float) { val e = o.coerceIn(-1f, 1f); translationX = (e * 0.62f + (o - e) * 0.26f) * side; rotationY = -e * 58f; val z = 1f - abs(e) * 0.14f; scaleX = z; scaleY = z; cameraDistance = 14f * density }
 
 /** The line at the bottom: time, volume, or what the centre button chose. */
 @Composable
@@ -400,7 +427,7 @@ private fun Foot(st: PlayState, t: Track, stars: Int, ink: WInk, hand: WheelHand
                     Text(fmtTime(pos), style = mono(12.sp, FontWeight.Bold, if (seek) ink.signal else ink.mid))
                     Row(Modifier.weight(1f).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                         if (seek) Text("Turn to move", style = body(12.sp, FontWeight.SemiBold, ink.mid), maxLines = 1)
-                        else { if (stars > 0) Text("★".repeat(stars) + "  ", style = body(12.sp, color = ink.signal), maxLines = 1); if (!Takeover.isTakeover(t)) Text(t.formatLabel, style = mono(11.sp, color = ink.low), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        else { if (stars > 0) Text("★".repeat(stars) + "  ", style = body(12.sp, color = ink.signal), maxLines = 1); if (!Takeover.isTakeover(t)) Text(listOfNotNull(t.formatLabel, t.channels.takeIf { it > 0 }?.let(Channels::name)).joinToString(" · "), style = mono(11.sp, color = ink.low), maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     }
                     Text("-" + fmtTime((st.durationMs - pos).coerceAtLeast(0)), style = mono(12.sp, FontWeight.Bold, ink.mid)) } } }
     }

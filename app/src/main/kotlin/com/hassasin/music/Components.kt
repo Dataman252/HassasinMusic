@@ -383,7 +383,7 @@ fun TrackRow(t: Track, playing: Boolean, onClick: () -> Unit, actions: List<Menu
                     Text("HI-RES", style = mono(9.sp, FontWeight.Bold, C.AmberText), modifier = Modifier.background(C.Amber.copy(alpha = 0.12f), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp))
                     Spacer(Modifier.width(6.dp))
                 }
-                Text(listOf(t.artist, fmtTime(t.durationMs)).filter { it.isNotBlank() }.joinToString(" · "), style = body(12.sp, color = C.TextMid), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(listOf(t.artist, fmtTime(t.durationMs), Channels.tag(t.channels).orEmpty()).filter { it.isNotBlank() }.joinToString(" · "), style = body(12.sp, color = C.TextMid), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         // How many times it was played (30 s or more each).

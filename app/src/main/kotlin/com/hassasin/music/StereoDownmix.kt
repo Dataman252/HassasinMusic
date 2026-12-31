@@ -13,15 +13,26 @@ import java.nio.ByteOrder
  * 32-bit, or float). Channels are in the standard order (front left, front right, centre, LFE, back
  * left, back right, side left, side right). The centre (dialogue) and the surrounds go equally into
  * both sides at -3 dB; the result is scaled down so it cannot clip.
+ *
+ * [before]: the sound engine that comes next on Android's mixer. It takes one or two channels only, so while it is
+ * needed (Volume Boost, EQ, effects) surround is mixed down for it here; otherwise Android gets every channel. The
+ * mix is then as loud as Android's own (each side at full level, the subwoofer at half), in float so its peaks
+ * survive, and the engine's limiter holds them. Without that, turning Boost on would make the song quieter.
  */
 @OptIn(UnstableApi::class)
-class StereoDownmix : BaseAudioProcessor() {
+class StereoDownmix(private val before: SoundEngine? = null, private val needed: () -> Boolean = { before?.wantsActive() ?: true }) : BaseAudioProcessor() {
     private var encoding = C.ENCODING_PCM_16BIT
     private var channels = 2
     private var left = FloatArray(0)
     private var right = FloatArray(0)
 
+    private var full = false
+
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
+        full = before != null
+        val fold = !full || (inputAudioFormat.channelCount > 2 && needed())
+        before?.folded = fold
+        if (!fold) return AudioProcessor.AudioFormat.NOT_SET
         if (inputAudioFormat.encoding !in setOf(C.ENCODING_PCM_16BIT, C.ENCODING_PCM_24BIT, C.ENCODING_PCM_32BIT, C.ENCODING_PCM_FLOAT)) {
             throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
         }
@@ -38,27 +49,29 @@ class StereoDownmix : BaseAudioProcessor() {
             6 -> floatArrayOf(1f, 0f, h, 0f, h, 0f) to floatArrayOf(0f, 1f, h, 0f, 0f, h) // L R C LFE BL BR
             7 -> floatArrayOf(1f, 0f, h, 0f, h, 0f, h) to floatArrayOf(0f, 1f, h, 0f, 0f, h, h)
             8 -> floatArrayOf(1f, 0f, h, 0f, h, 0f, h, 0f) to floatArrayOf(0f, 1f, h, 0f, 0f, h, 0f, h)
-            else -> throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
+            // More than 7.1: the pairs after the first eight go to their own sides.
+            else -> FloatArray(channels) { if (it == 0) 1f else if (it == 2 || it > 3 && it % 2 == 0) h else 0f } to
+                FloatArray(channels) { if (it == 1) 1f else if (it == 2 || it > 3 && it % 2 == 1) h else 0f }
         }
-        val peak = maxOf(l.sum(), r.sum())
+        if (full && channels >= 6) { l[3] = 0.5f; r[3] = 0.5f }
+        val peak = if (full) 1f else maxOf(l.sum(), r.sum())
         left = FloatArray(channels) { l[it] / peak }
         right = FloatArray(channels) { r[it] / peak }
-        return AudioProcessor.AudioFormat(inputAudioFormat.sampleRate, 2, encoding)
+        return AudioProcessor.AudioFormat(inputAudioFormat.sampleRate, 2, if (full) C.ENCODING_PCM_FLOAT else encoding)
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
         val src = inputBuffer.order(ByteOrder.LITTLE_ENDIAN)
         val bytes = when (encoding) { C.ENCODING_PCM_16BIT -> 2; C.ENCODING_PCM_24BIT -> 3; else -> 4 }
         val frames = src.remaining() / (bytes * channels)
-        val out = replaceOutputBuffer(frames * 2 * bytes).order(ByteOrder.LITTLE_ENDIAN)
+        val out = replaceOutputBuffer(frames * 2 * if (full) 4 else bytes).order(ByteOrder.LITTLE_ENDIAN)
         val sample = FloatArray(channels)
         repeat(frames) {
             for (c in 0 until channels) sample[c] = read(src)
             var l = 0f
             var r = 0f
             for (c in 0 until channels) { l += sample[c] * left[c]; r += sample[c] * right[c] }
-            write(out, l)
-            write(out, r)
+            if (full) { out.putFloat(l); out.putFloat(r) } else { write(out, l); write(out, r) }
         }
         out.flip()
     }
