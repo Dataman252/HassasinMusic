@@ -31,7 +31,7 @@ data class AppSettings(
     /** The Wheel look: the metal, a light or dark screen, how far a turn goes (0-2), the key click, and whether its short guide was shown. */
     val wheelFinish: String = "silver",
     val wheelLight: Boolean = false,
-    /** Metals the user made, as "c:body:wheel:middle"; the surface (brushed, satin, polished) and how far things stand out (0-2). */
+    /** Metals the user made, as "c:body:wheel:middle"; the surface (brushed, satin, flat) and how far things stand out (0-2). */
     val wheelMine: List<String> = emptyList(),
     val wheelSurface: Int = 0,
     val wheelDepth: Int = 1,

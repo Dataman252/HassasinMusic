@@ -85,7 +85,7 @@ class WFinish(val id: String, val name: String, val body: List<Color>, val ring:
 
 /** How far things stand out, from Settings: low, normal, high; 0 = the flat style. */
 internal fun wheelDeep(s: AppSettings) = if (s.wheelFlat) 0f else floatArrayOf(0.55f, 1f, 1.45f)[s.wheelDepth.coerceIn(0, 2)]
-/** 0 brushed, 1 satin, 2 polished; -1 = the flat style, which has its own brushing. */
+/** 0 brushed, 1 satin, 2 flat (plain colour, no metal in it); -1 = the flat style, which has its own brushing. */
 internal fun wheelSurface(s: AppSettings) = if (s.wheelFlat) -1 else s.wheelSurface.coerceIn(0, 2)
 
 // ---- the flat style: the look of 0.27, thin edges and no thrown shadows ----
@@ -128,19 +128,18 @@ private fun Modifier.flatFace(f: WFinish, warm: Color, down: () -> WheelTurn.Zon
 /** Fine grain for the satin surface, one small tile. */
 private val grain by lazy { val r = java.util.Random(11); ShaderBrush(ImageShader(Bitmap.createBitmap(IntArray(96 * 96) { val v = r.nextInt(256); android.graphics.Color.argb(if (v > 127) (v - 127) / 9 else (127 - v) / 7, if (v > 127) 255 else 0, if (v > 127) 255 else 0, if (v > 127) 255 else 0) }, 96, 96, Bitmap.Config.ARGB_8888).asImageBitmap(), TileMode.Repeated, TileMode.Repeated)) }
 
-/** The body. [surface]: 0 brushed, 1 satin, 2 polished. */
-internal fun Modifier.metal(f: WFinish, surface: Int) = if (surface < 0) flatMetal(f) else drawWithCache {
+/** The body. [surface]: 0 brushed, 1 satin, 2 flat: one colour from edge to edge, only the parts on it throw shadows. */
+internal fun Modifier.metal(f: WFinish, surface: Int) = if (surface < 0) flatMetal(f) else if (surface == 2) drawBehind { drawRect(f.body[1]) } else drawWithCache {
     val fill = Brush.linearGradient(f.body, Offset(size.width * 0.15f, 0f), Offset(size.width * 0.85f, size.height))
-    val glow = Brush.radialGradient(listOf(Color.White.copy(alpha = if (surface == 2) 0.42f else if (f.light) 0.40f else 0.20f), Color.Transparent), Offset(size.width * 0.12f, size.height * 0.02f), size.width * 1.25f)
+    val glow = Brush.radialGradient(listOf(Color.White.copy(alpha = if (f.light) 0.40f else 0.20f), Color.Transparent), Offset(size.width * 0.12f, size.height * 0.02f), size.width * 1.25f)
     // The long sides fall away, so the body looks thick.
     val sides = Brush.horizontalGradient(0f to Color.White.copy(alpha = if (f.light) 0.55f else 0.22f), 0.012f to Color.White.copy(alpha = 0.05f), 0.05f to Color.Transparent, 0.90f to Color.Transparent, 0.985f to Color.Black.copy(alpha = 0.24f), 1f to Color.Black.copy(alpha = 0.42f))
     val foot = Brush.verticalGradient(0f to Color.Transparent, 0.86f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.26f))
-    val mirror = Brush.linearGradient(0f to Color.White.copy(alpha = 0.30f), 0.30f to Color.White.copy(alpha = 0.06f), 0.305f to Color.Black.copy(alpha = 0.10f), 0.62f to Color.Transparent, 0.625f to Color.White.copy(alpha = 0.13f), 0.80f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.10f), start = Offset.Zero, end = Offset(size.width, size.height))
     // Brushed: hair lines across, always the same ones.
     val rnd = java.util.Random(7); val step = 2.2f.dp.toPx(); val hair = if (surface == 0) List((size.height / step).toInt()) { rnd.nextFloat() - 0.5f } else emptyList()
     onDrawBehind {
         drawRect(fill); hair.forEachIndexed { i, a -> drawRect(if (a > 0) Color.White.copy(alpha = a * 0.10f) else Color.Black.copy(alpha = -a * 0.10f), Offset(0f, i * step), Size(size.width, 1f)) }
-        if (surface == 1) drawRect(grain); drawRect(glow); if (surface == 2) drawRect(mirror); drawRect(foot); drawRect(sides)
+        if (surface == 1) drawRect(grain); drawRect(glow); drawRect(foot); drawRect(sides)
     }
 }
 
@@ -154,9 +153,9 @@ private fun edgeLight(f: WFinish, deep: Float) = Color.White.copy(alpha = ((if (
 private fun edgeDark(f: WFinish, deep: Float) = Color.Black.copy(alpha = ((if (f.light) 0.42f else 0.66f) * (0.5f + 0.5f * deep)).coerceAtMost(0.9f))
 
 /** The frame around the small screen: a raised lip of the same metal, then a dark step down to the glass. */
-internal fun Modifier.screenFrame(f: WFinish, deep: Float, unit: Float = 1f) = if (deep == 0f) flatFrame(f, unit) else drawWithCache {
+internal fun Modifier.screenFrame(f: WFinish, surface: Int, deep: Float, unit: Float = 1f) = if (deep == 0f) flatFrame(f, unit) else drawWithCache {
     val u = 1.dp.toPx() * unit; val end = Offset(size.width, size.height)
-    val lip = Brush.linearGradient(listOf(lerpColor(f.body[0], Color.White, 0.30f), f.body[1], lerpColor(f.body[2], Color.Black, 0.12f)), Offset.Zero, end)
+    val lip = if (surface == 2) androidx.compose.ui.graphics.SolidColor(f.body[1]) else Brush.linearGradient(listOf(lerpColor(f.body[0], Color.White, 0.30f), f.body[1], lerpColor(f.body[2], Color.Black, 0.12f)), Offset.Zero, end)
     val rim = Brush.linearGradient(listOf(Color.White.copy(alpha = if (f.light) 0.95f else 0.50f), Color.White.copy(alpha = 0.04f), Color.Black.copy(alpha = 0.40f)), Offset.Zero, end)
     val step = Brush.linearGradient(listOf(Color.Black.copy(alpha = 0.80f), Color.Black.copy(alpha = 0.35f), Color.White.copy(alpha = if (f.light) 0.75f else 0.32f)), Offset.Zero, end)
     val pit = Brush.verticalGradient(listOf(Color(0xFF050608), Color(0xFF14161B)))
@@ -182,19 +181,20 @@ internal const val INNER = 0.37f
 
 /** The wheel: a raised collar, a groove, the turned ring, and the middle button sitting in its own hole. */
 internal fun Modifier.wheelFace(f: WFinish, surface: Int, deep: Float, warm: Color, down: () -> WheelTurn.Zone, finger: () -> Offset?) = if (deep == 0f) flatFace(f, warm, down, finger) else drawWithCache {
+    val plain = surface == 2
     val c = Offset(size.width / 2, size.height / 2); val r = size.minDimension / 2; val u = r / 144f; val rc = r * INNER; val collar = r + 6 * u; val hole = rc + 5 * u
     fun lit(rad: Float, vararg s: Pair<Float, Color>) = Brush.linearGradient(*s, start = c - Offset(rad * 0.71f, rad * 0.71f), end = c + Offset(rad * 0.71f, rad * 0.71f))
     val d = 8 * u * deep; val soft = 20 * u * (0.6f + 0.4f * deep)
     val under = listOf(Halo(c - Offset(d * 0.75f, d * 0.75f), collar, soft, edgeLight(f, deep)), Halo(c + Offset(d, d * 1.15f), collar, soft, edgeDark(f, deep)))
-    val lip = lit(collar, 0f to lerpColor(f.body[0], Color.White, 0.35f), 0.5f to f.body[1], 1f to lerpColor(f.body[2], Color.Black, 0.15f)); val lipRim = lit(collar, 0f to Color.White.copy(alpha = if (f.light) 0.95f else 0.55f), 0.5f to Color.White.copy(alpha = 0.05f), 1f to Color.Black.copy(alpha = 0.45f))
+    val lip = if (plain) androidx.compose.ui.graphics.SolidColor(f.body[1]) else lit(collar, 0f to lerpColor(f.body[0], Color.White, 0.35f), 0.5f to f.body[1], 1f to lerpColor(f.body[2], Color.Black, 0.15f)); val lipRim = lit(collar, 0f to Color.White.copy(alpha = if (f.light) 0.95f else 0.55f), 0.5f to Color.White.copy(alpha = 0.05f), 1f to Color.Black.copy(alpha = 0.45f))
     val groove = lit(r, 0f to Color.Black.copy(alpha = 0.85f), 1f to Color.Black.copy(alpha = 0.55f))
     val ring = Path().apply { addOval(androidx.compose.ui.geometry.Rect(c, r)) }; val inside = Path().apply { addOval(androidx.compose.ui.geometry.Rect(c, hole)) }
     val dark = f.ring[1]; val bright = f.ring[0]; val hi = if (f.ringLight) 0.85f else 0.17f
-    val face = lit(r, 0f to lerpColor(bright, Color.White, if (f.ringLight) 0.4f else 0.10f), 0.55f to lerpColor(bright, dark, 0.6f), 1f to lerpColor(dark, Color.Black, if (f.ringLight) 0.12f else 0.25f))
+    val face = if (plain) androidx.compose.ui.graphics.SolidColor(lerpColor(bright, dark, 0.5f)) else lit(r, 0f to lerpColor(bright, Color.White, if (f.ringLight) 0.4f else 0.10f), 0.55f to lerpColor(bright, dark, 0.6f), 1f to lerpColor(dark, Color.Black, if (f.ringLight) 0.12f else 0.25f))
     // Rounded like a tyre: brightest in the middle of the band, falling away to both edges.
     val shade = if (f.ringLight) 0.16f else 0.42f
     val round = Brush.radialGradient(INNER to Color.Black.copy(alpha = shade), INNER + 0.13f to Color.Black.copy(alpha = shade * 0.25f), 0.68f to Color.White.copy(alpha = hi * 0.22f), 0.88f to Color.Transparent, 1f to Color.Black.copy(alpha = shade), center = c, radius = r)
-    val spin = floatArrayOf(0.55f, 0.28f, 1f)[surface.coerceIn(0, 2)] * (if (f.ringLight) 0.9f else 0.30f); val dip = floatArrayOf(0.12f, 0.05f, 0.22f)[surface.coerceIn(0, 2)]
+    val spin = (if (surface == 0) 0.55f else 0.28f) * (if (f.ringLight) 0.9f else 0.30f); val dip = if (surface == 0) 0.12f else 0.05f
     fun turned(k: Float) = Brush.sweepGradient(0f to Color.Transparent, 0.125f to Color.White.copy(alpha = spin * 0.40f * k), 0.25f to Color.Transparent, 0.375f to Color.Black.copy(alpha = dip * k), 0.50f to Color.Transparent, 0.625f to Color.White.copy(alpha = (spin * k).coerceAtMost(1f)), 0.75f to Color.Transparent, 0.875f to Color.Black.copy(alpha = dip * k), 1f to Color.Transparent, center = c)
     val turnedRing = turned(1f); val turnedHub = turned(if (f.ringLight) 0.7f else 1.3f)
     val edge = lit(r, 0f to Color.White.copy(alpha = if (f.ringLight) 0.95f else 0.34f), 0.5f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.40f))
@@ -206,7 +206,7 @@ internal fun Modifier.wheelFace(f: WFinish, surface: Int, deep: Float, warm: Col
     onDrawBehind {
         under.forEach { it.draw(this) }
         drawCircle(lip, collar, c); drawCircle(lipRim, collar - 0.6f * u, c, style = Stroke(1.2f * u)); drawCircle(groove, r + 1.8f * u, c)
-        drawPath(ring, face); drawPath(ring, turnedRing); drawPath(ring, round)
+        drawPath(ring, face); if (!plain) { drawPath(ring, turnedRing); drawPath(ring, round) }
         // Turned on a lathe: fine circles.
         if (surface == 0) { var q = hole + 3 * u; var i = 0; while (q < r - 2 * u) { drawCircle(if (i % 2 == 0) Color.White.copy(alpha = if (f.ringLight) 0.30f else 0.030f) else Color.Black.copy(alpha = if (f.ringLight) 0.030f else 0.10f), q, c, style = Stroke(1f)); q += 2.6f * u; i++ } }
         clipPath(ring) { clipPath(inside, ClipOp.Difference) {
@@ -217,7 +217,7 @@ internal fun Modifier.wheelFace(f: WFinish, surface: Int, deep: Float, warm: Col
         drawCircle(edge, r - 0.8f * u, c, style = Stroke(1.6f * u))
         drawCircle(pit, hole, c); drawCircle(pitRim, hole, c, style = Stroke(1.5f * u))
         if (down() == WheelTurn.Zone.CENTRE) { drawCircle(capIn, rc, c); pressIn.draw(this) }
-        else { capShade.draw(this); drawCircle(cap, rc, c); drawCircle(cup, rc * 0.84f, c); drawCircle(turnedHub, rc, c); drawCircle(capRim, rc - 0.8f * u, c, style = Stroke(1.6f * u)) }
+        else { capShade.draw(this); if (plain) drawCircle(f.hub[1], rc, c) else { drawCircle(cap, rc, c); drawCircle(cup, rc * 0.84f, c); drawCircle(turnedHub, rc, c) }; drawCircle(capRim, rc - 0.8f * u, c, style = Stroke(1.6f * u)) }
     }
 }
 
@@ -228,7 +228,7 @@ internal fun Modifier.wheelFace(f: WFinish, surface: Int, deep: Float, warm: Col
 private fun SmallPlayer(f: WFinish, surface: Int, deep: Float) {
     val warm = C.Amber
     Row(Modifier.fillMaxWidth().height(164.dp).clip(RoundedCornerShape(20.dp)).metal(f, surface).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f).height(118.dp).screenFrame(f, deep, 0.62f).padding(6.dp)) {
+        Box(Modifier.weight(1f).height(118.dp).screenFrame(f, surface, deep, 0.62f).padding(6.dp)) {
             Column(Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)).background(Brush.verticalGradient(listOf(Color(0xFF242832), Color(0xFF14161D)))).padding(vertical = 8.dp, horizontal = 7.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Box(Modifier.fillMaxWidth().height(20.dp).background(Brush.verticalGradient(listOf(C.AmberLight, C.Amber)), RoundedCornerShape(6.dp)))
                 listOf(0.7f, 0.5f, 0.62f).forEach { Box(Modifier.padding(start = 5.dp).fillMaxWidth(it).height(6.dp).background(Color(0x66FFFFFF), CircleShape)) }
@@ -302,7 +302,7 @@ fun WheelLook(s: AppSettings) {
     if (!own) { SmallPlayer(remember(s.wheelFinish) { WFinish.of(s.wheelFinish) }, surface, deep); Text(if (s.wheelMine.size < MOST) "Tap + to make a metal of your own. It starts from the one you have now." else "You have $MOST metals of your own. Remove one to make another.", style = body(12.sp, color = C.TextMid)) }
     else MetalMaker(s.wheelFinish, surface, deep, { n -> AppState.update { a -> if (n == a.wheelFinish || n in a.wheelMine) a else a.copy(wheelFinish = n, wheelMine = a.wheelMine.map { if (it == a.wheelFinish) n else it }) } }) { AppState.update { it.copy(wheelMine = it.wheelMine - it.wheelFinish, wheelFinish = "silver") } }
     if (!s.wheelFlat) {
-        Text("Surface", style = head, modifier = mm); Segmented(listOf("Brushed", "Satin", "Polished"), s.wheelSurface.coerceIn(0, 2)) { i -> AppState.update { it.copy(wheelSurface = i) } }
+        Text("Surface", style = head, modifier = mm); Segmented(listOf("Brushed", "Satin", "Flat"), s.wheelSurface.coerceIn(0, 2)) { i -> AppState.update { it.copy(wheelSurface = i) } }
         Text("Depth", style = head, modifier = mm); Segmented(listOf("Low", "Normal", "High"), s.wheelDepth.coerceIn(0, 2)) { i -> AppState.update { it.copy(wheelDepth = i) } }
     }
     Text("Screen", style = head, modifier = mm); Segmented(listOf("Dark", "Light"), if (s.wheelLight) 1 else 0) { i -> AppState.update { it.copy(wheelLight = i == 1) } }

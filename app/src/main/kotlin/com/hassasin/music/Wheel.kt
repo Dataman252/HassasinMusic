@@ -102,7 +102,7 @@ fun wheelRows(p: WPage, nav: Nav): List<WRow> {
             WRow("Repeat", value = listOf("Off", "All", "One")[set.repeat.coerceIn(0, 2)]) { Playback.cycleRepeat() },
             WRow("Style", value = if (set.wheelFlat) "Flat" else "Raised") { AppState.update { it.copy(wheelFlat = !it.wheelFlat) } },
             WRow("Metal", value = WFinish.nameOf(set.wheelFinish, set.wheelMine)) { AppState.update { it.copy(wheelFinish = WFinish.after(it.wheelFinish, it.wheelMine)) } },
-            if (set.wheelFlat) null else WRow("Surface", value = listOf("Brushed", "Satin", "Polished")[set.wheelSurface.coerceIn(0, 2)]) { AppState.update { it.copy(wheelSurface = (it.wheelSurface + 1) % 3) } },
+            if (set.wheelFlat) null else WRow("Surface", value = listOf("Brushed", "Satin", "Flat")[set.wheelSurface.coerceIn(0, 2)]) { AppState.update { it.copy(wheelSurface = (it.wheelSurface + 1) % 3) } },
             WRow("Make a metal", next = true) { nav.go(Route.SettingsPage("look")) },
             WRow("Screen", value = if (set.wheelLight) "Light" else "Dark") { AppState.update { it.copy(wheelLight = !it.wheelLight) } },
             WRow("Wheel speed", value = listOf("Slow", "Normal", "Fast")[set.wheelSpeed.coerceIn(0, 2)]) { AppState.update { it.copy(wheelSpeed = (it.wheelSpeed + 1) % 3) } },

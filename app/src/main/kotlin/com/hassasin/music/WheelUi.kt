@@ -113,7 +113,7 @@ fun WheelScreen(nav: Nav) {
     BoxWithConstraints(Modifier.fillMaxSize().metal(f, surface).statusBarsPadding().navigationBarsPadding()) {
         val wheel = minOf(maxWidth * 0.74f, maxHeight * 0.38f)
         Column(Modifier.fillMaxSize().padding(top = 10.dp, bottom = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Glass(f, ink, deep, Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp).tourTarget("display")) {
+            Glass(f, ink, surface, deep, Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp).tourTarget("display")) {
                 Column(Modifier.fillMaxSize()) {
                     TitleLine(page, st, ink)
                     val depth = Wheel.stack.size; var was by remember { mutableIntStateOf(depth) }; val forward = depth >= was; SideEffect { was = depth }
@@ -259,9 +259,9 @@ private const val PLAY = "M2.5 6v12l9-6zM14 6h2.8v12H14zM19 6h2.8v12H19z"
 
 /** The glass over the small screen: sunk into the metal, with a little light across it. */
 @Composable
-private fun Glass(f: WFinish, ink: WInk, deep: Float, m: Modifier, content: @Composable BoxScope.() -> Unit) {
+private fun Glass(f: WFinish, ink: WInk, surface: Int, deep: Float, m: Modifier, content: @Composable BoxScope.() -> Unit) {
     val inn = RoundedCornerShape(17.dp)
-    Box(m.screenFrame(f, deep).padding(10.dp)) {
+    Box(m.screenFrame(f, surface, deep).padding(10.dp)) {
         Box(Modifier.fillMaxSize().clip(inn).background(Brush.linearGradient(listOf(ink.top, ink.bottom))).drawWithContent {
             drawContent(); drawRect(Brush.verticalGradient(listOf(Color.Black.copy(alpha = if (ink.light) 0.16f else 0.5f), Color.Transparent), endY = 10.dp.toPx())); if (!ink.flat) drawRect(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = if (ink.light) 0.12f else 0.36f), Color.Transparent), endX = 8.dp.toPx()))
             drawRect(Brush.linearGradient(0f to Color.White.copy(alpha = 0.055f), 0.42f to Color.White.copy(alpha = 0.012f), 0.425f to Color.Transparent, start = Offset.Zero, end = Offset(size.width, size.height * 0.75f)))

@@ -130,6 +130,9 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.28.2" to listOf(
+            "Wheel look: a new Flat surface, one plain colour without brushing or reflections. It takes the place of Polished",
+        ),
         "0.28.1" to listOf(
             "Wheel look: next and previous turn the cover away and swing the other one in, like flipping through Covers",
             "Fixed: surround songs (5.1, 7.1) went silent when the volume went above 100%, or with the equalizer or an effect on",
