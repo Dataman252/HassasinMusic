@@ -130,6 +130,13 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.29.0" to listOf(
+            "Crossfade is now a real one: the end of a song and the start of the next play together. Before, the first only faded to silence and then the next came in",
+            "Next and Previous crossfade too, in up to 3 seconds. Pressing again skips at once",
+            "Songs of one album crossfade as well; switch on Keep albums gapless if you prefer the old way (Settings › Playback)",
+            "Wheel look: Crossfade is in the Wheel's own Settings",
+            "Fixed: the sound setup for a DAC or wired headphones switched your crossfade off for good",
+        ),
         "0.28.2" to listOf(
             "Wheel look: a new Flat surface, one plain colour without brushing or reflections. It takes the place of Polished",
         ),

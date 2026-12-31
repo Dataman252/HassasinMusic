@@ -62,6 +62,8 @@ data class AppSettings(
     val lockScreen: Boolean = true,
     /** Seconds the end of a song fades out and the next fades in (0 = off). Songs of one album stay gapless. */
     val crossfadeSec: Int = 0,
+    /** No crossfade between songs that follow each other on one album (live and concept albums). */
+    val crossfadeKeepAlbums: Boolean = false,
     /** Direct Volume Control: the app applies the volume (64-bit); Android's media volume stays at maximum. */
     val dvc: Boolean = false,
     /** ReplayGain: "off", "track" or "album". */

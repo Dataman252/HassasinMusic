@@ -56,7 +56,7 @@ data class PlayState(
 )
 
 @OptIn(UnstableApi::class)
-private class MusicRenderersFactory(context: Context) : DefaultRenderersFactory(context) {
+private class MusicRenderersFactory(context: Context, /** For [Crossfade]'s second player: Android's mixer only. */ private val mixerOnly: Boolean = false) : DefaultRenderersFactory(context) {
     init {
         setEnableDecoderFallback(true)
         // Phone decoders first; bundled FFmpeg decoders for formats the phone cannot play (ALAC, APE, DSD...).
@@ -91,6 +91,7 @@ private class MusicRenderersFactory(context: Context) : DefaultRenderersFactory(
             .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
             .build()
         val android = DualSink.create(tuned, hires)
+        if (mixerOnly) return android
         // Outermost: FLAC straight to the phone's audio chip in Battery saver (see FlacOffloadSink).
         // Chip FLAC (outermost): FLAC handed to Android's own player, which offloads it to the chip where it can.
         lateinit var usbSink: UsbAudioSink
@@ -354,13 +355,18 @@ object Playback {
         if (player.isPlaying) player.pause() else player.play()
     }
 
-    fun next() { if (Takeover.active) { Takeover.control("next"); return }; if (player.hasNextMediaItem()) player.seekToNextMediaItem() }
+    /** A second player for the overlap in a crossfade: same decoders and effects, no audio focus of its own. */
+    fun tailPlayer(context: Context): ExoPlayer = ExoPlayer.Builder(context, MusicRenderersFactory(context, mixerOnly = true))
+        .setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(TakeoverAwareDataSourceFactory(context), extractors))
+        .setAudioAttributes(musicAttrs, false).setWakeMode(C.WAKE_MODE_LOCAL).build()
+
+    fun next() { if (Takeover.active) { Takeover.control("next"); return }; if (player.hasNextMediaItem() && !Crossfade.skip(player, appContext) { player.seekToNextMediaItem() }) player.seekToNextMediaItem() }
 
     /** The songs before and after this one, in the order they will play. */
     fun beside(): List<Track> = if (Takeover.active) emptyList() else listOf(player.nextMediaItemIndex, player.previousMediaItemIndex).mapNotNull { state.value.queue.getOrNull(it) }
 
     /** Back to the start of the track, or to the previous track in the first 3 seconds. */
-    fun previous() { if (Takeover.active) { Takeover.control("previous"); return }; if (player.currentPosition > 3000 || !player.hasPreviousMediaItem()) player.seekTo(0) else player.seekToPreviousMediaItem() }
+    fun previous() { if (Takeover.active) { Takeover.control("previous"); return }; if (player.currentPosition > 3000 || !player.hasPreviousMediaItem()) player.seekTo(0) else if (!Crossfade.skip(player, appContext) { player.seekToPreviousMediaItem() }) player.seekToPreviousMediaItem() }
 
     /** [byHand]: somebody wants to hear this place; not while the words are being timed. */
     fun seekTo(ms: Long, byHand: Boolean = true) { if (byHand && !Takeover.active) Replays.moved(current(), player.currentPosition / 1000.0, ms / 1000.0); if (Takeover.active) { Takeover.seek(ms); main.postDelayed({ publish() }, 150); return }; player.seekTo(ms) }
@@ -568,7 +574,7 @@ object Playback {
     private fun tick() {
         if (!::player.isInitialized) return
         tickCount++
-        Crossfade.tick(player)
+        Crossfade.tick(player, appContext)
         watchCalls()
         if (tickCount % 4 == 0) checkDac()
         // An effect switched on or off: the engine has to be added to or taken out of the chain.

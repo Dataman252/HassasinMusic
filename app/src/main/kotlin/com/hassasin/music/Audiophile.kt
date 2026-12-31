@@ -150,7 +150,7 @@ object QualitySetup {
                 listOf(
                     RecLine("Output: USB DAC", "The app's own USB driver sends every song to your DAC at its own rate and bit depth. Android's mixer is skipped."),
                     RecLine("Volume: in the DAC", "The DAC sets the volume itself, the cleanest way. The app's volume control is not needed."),
-                    RecLine("Crossfade off", "Songs play gapless and untouched."),
+                    RecLine("Pure mode: no crossfade", "Songs play gapless and untouched. Turn Pure mode off to get your crossfade back."),
                 ),
                 listOfNotNull(
                     if (!st.dacPresent) "Plug in your DAC first; until then the app plays as Phone." else null,
@@ -162,7 +162,7 @@ object QualitySetup {
                 listOf(
                     RecLine("Output: Direct (phone)", "Skips Android's mixer and the phone's sound processing; the app writes straight to the audio hardware at $mix."),
                     RecLine("Direct Volume Control on", "The app sets the volume in 64-bit; nothing is lost at low volume."),
-                    RecLine("Crossfade off", "Songs play gapless and untouched."),
+                    RecLine("Pure mode: no crossfade", "Songs play gapless and untouched. Turn Pure mode off to get your crossfade back."),
                 ),
                 listOf("Songs at $mix arrive bit-perfect; others are converted by the app's own high-quality converter."),
             ) else Recommendation(
@@ -171,7 +171,7 @@ object QualitySetup {
                     RecLine("Output: Hi-Res", "Songs go to Android in 32-bit float, never squeezed to 16-bit."),
                     RecLine("App resampler on", "This phone mixes everything at $mix. The app converts 44.1 kHz songs itself with a high-quality filter, so Android's simpler converter has nothing to do."),
                     RecLine("Direct Volume Control on", "The app sets the volume in 64-bit; Android's volume stays at full, so no detail is lost at low volume."),
-                    RecLine("Crossfade off", "Songs play gapless and untouched."),
+                    RecLine("Pure mode: no crossfade", "Songs play gapless and untouched. Turn Pure mode off to get your crossfade back."),
                 ),
                 listOf("This phone does not allow bit-perfect output through its own jack. For bit-perfect sound, use a USB DAC."),
             )
@@ -196,7 +196,7 @@ object QualitySetup {
     }
 
     fun apply(context: Context, dev: String, r: Recommendation, pure: Boolean) {
-        AppState.update { it.copy(appResampler = r.resampler, setupDone = true, setupDevice = dev, crossfadeSec = if (r.pureSuggested) 0 else it.crossfadeSec) }
+        AppState.update { it.copy(appResampler = r.resampler, setupDone = true, setupDevice = dev) }
         if (AppState.settings.value.dvc != r.dvc) Dvc.enable(context, r.dvc)
         Pure.set(pure)
         Playback.setOutput(r.output)

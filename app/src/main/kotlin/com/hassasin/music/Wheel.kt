@@ -100,6 +100,7 @@ fun wheelRows(p: WPage, nav: Nav): List<WRow> {
         "settings" -> listOfNotNull(
             WRow("Shuffle", value = if (set.shuffle) "On" else "Off") { Playback.setShuffle(!set.shuffle) },
             WRow("Repeat", value = listOf("Off", "All", "One")[set.repeat.coerceIn(0, 2)]) { Playback.cycleRepeat() },
+            WRow("Crossfade", value = if (set.crossfadeSec == 0) "Off" else "${set.crossfadeSec} s") { AppState.update { val l = listOf(0, 2, 4, 6, 8, 12); it.copy(crossfadeSec = l[(l.indexOf(it.crossfadeSec) + 1) % l.size]) } },
             WRow("Style", value = if (set.wheelFlat) "Flat" else "Raised") { AppState.update { it.copy(wheelFlat = !it.wheelFlat) } },
             WRow("Metal", value = WFinish.nameOf(set.wheelFinish, set.wheelMine)) { AppState.update { it.copy(wheelFinish = WFinish.after(it.wheelFinish, it.wheelMine)) } },
             if (set.wheelFlat) null else WRow("Surface", value = listOf("Brushed", "Satin", "Flat")[set.wheelSurface.coerceIn(0, 2)]) { AppState.update { it.copy(wheelSurface = (it.wheelSurface + 1) % 3) } },

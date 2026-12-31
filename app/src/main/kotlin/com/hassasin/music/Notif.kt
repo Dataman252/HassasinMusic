@@ -105,9 +105,9 @@ class NotifPlayer(player: Player) : ForwardingPlayer(player) {
     // Takeover: the card's buttons press the other app's buttons.
     override fun play() { if (!(Takeover.active && Takeover.control("play"))) super.play() }
     override fun pause() { if (!(Takeover.active && Takeover.control("pause"))) super.pause() }
-    override fun seekToNext() { if (!(Takeover.active && Takeover.control("next"))) super.seekToNext() }
-    override fun seekToPrevious() { if (!(Takeover.active && Takeover.control("previous"))) super.seekToPrevious() }
-    override fun seekToNextMediaItem() { if (!(Takeover.active && Takeover.control("next"))) super.seekToNextMediaItem() }
+    override fun seekToNext() { if (!(Takeover.active && Takeover.control("next"))) Playback.next() }
+    override fun seekToPrevious() { if (!(Takeover.active && Takeover.control("previous"))) Playback.previous() }
+    override fun seekToNextMediaItem() { if (!(Takeover.active && Takeover.control("next"))) Playback.next() }
     override fun seekToPreviousMediaItem() { if (!(Takeover.active && Takeover.control("previous"))) super.seekToPreviousMediaItem() }
 
     private val volumeCommands = listOf(
