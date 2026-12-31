@@ -67,7 +67,7 @@
 
 ### Lyrics and look
 - Synced lyrics from LRCLIB, fetched ahead of time. A Hinglish option shows Hindi lyrics in Roman letters.
-- Four looks: **Glow** (light from each cover), **Soft** (matte, raised controls), **Flow** (full-screen cover that melts into its colour) and **Wheel** (a metal pocket player worked with one thumb: turn to scroll, press to choose, in five metals), with an **amber** (default), **purple** or **any colour you pick** on a colour wheel.
+- Four looks: **Glow** (light from each cover), **Soft** (matte, raised controls), **Flow** (full-screen cover that melts into its colour) and **Wheel** (a metal pocket player worked with one thumb: turn to scroll, press to choose, raised or flat, in ten metals or ones you make yourself), with an **amber** (default), **purple** or **any colour you pick** on a colour wheel.
 - A live visualizer that also works over USB Direct, 7 seek-bar styles, and swipe the cover to change song.
 - Lock-screen player in your look, a home-screen widget, and notification controls with shuffle and repeat.
 

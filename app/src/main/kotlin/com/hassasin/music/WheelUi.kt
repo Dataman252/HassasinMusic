@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -76,40 +77,21 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-/** A metal for the player's body, and the ring that goes with it. */
-class WFinish(val id: String, val name: String, val body: List<Color>, val ring: List<Color>, val print: Color, val light: Boolean) {
-    companion object {
-        val ALL = listOf(
-            WFinish("silver", "Silver", listOf(Color(0xFFE4E7EB), Color(0xFFC5CAD1), Color(0xFF9FA6AF)), listOf(Color(0xFF3A3E46), Color(0xFF23262C)), Color(0xFFE3E6EB), true),
-            WFinish("graphite", "Graphite", listOf(Color(0xFF565A63), Color(0xFF33363D), Color(0xFF1B1D22)), listOf(Color(0xFF1F2126), Color(0xFF111215)), Color(0xFFD5D8DF), false),
-            WFinish("gold", "Champagne", listOf(Color(0xFFF0E3C9), Color(0xFFD3BE97), Color(0xFFA08759)), listOf(Color(0xFFFBF7EE), Color(0xFFE6DAC1)), Color(0xFF6B5732), true),
-            WFinish("ocean", "Ocean", listOf(Color(0xFF4F8FC9), Color(0xFF27598D), Color(0xFF122F50)), listOf(Color(0xFFF4F7FA), Color(0xFFD3DCE6)), Color(0xFF35526F), false),
-            WFinish("ember", "Ember", listOf(Color(0xFFD5554C), Color(0xFF9A2A2A), Color(0xFF551315)), listOf(Color(0xFF2A1615), Color(0xFF160B0B)), Color(0xFFF1D5D1), false),
-        )
-        fun of(id: String) = ALL.firstOrNull { it.id == id } ?: ALL.first()
-        fun after(id: String) = ALL[(ALL.indexOf(of(id)) + 1) % ALL.size]
-    }
-}
-
 /** The colours on the small screen, dark or light. */
-private class WInk(val light: Boolean) {
-    val top = if (light) Color(0xFFFCFDFE) else Color(0xFF10131B); val bottom = if (light) Color(0xFFE4E8EE) else Color(0xFF06070B)
-    val hi = if (light) Color(0xFF14171D) else Color(0xFFF2F3F8); val mid = if (light) Color(0xFF545B67) else Color(0xFFB4B9C8); val low = if (light) Color(0xFF6E7682) else Color(0xFF868CA0)
-    val line = if (light) Color(0x1F000000) else Color(0x1AFFFFFF); val well = if (light) Color(0xFFCBD1DA) else Color(0xFF262A36)
+private class WInk(val light: Boolean, val flat: Boolean) {
+    private fun pick(l: Long, d: Long, flatL: Long, flatD: Long) = Color(if (flat) { if (light) flatL else flatD } else if (light) l else d)
+    val top = pick(0xFFF1F4F8, 0xFF262A34, 0xFFFCFDFE, 0xFF10131B); val bottom = pick(0xFFDDE2E9, 0xFF15171E, 0xFFE4E8EE, 0xFF06070B)
+    val hi = if (light) Color(0xFF14171D) else Color(0xFFF2F3F8); val mid = pick(0xFF49505C, 0xFFBCC1CF, 0xFF545B67, 0xFFB4B9C8); val low = pick(0xFF59616D, 0xFF9BA1B4, 0xFF636B77, 0xFF868CA0)
+    val line = pick(0x1F000000, 0x66000000, 0x1F000000, 0x1AFFFFFF); val well = pick(0xFFC3CAD4, 0xFF0F1116, 0xFFCBD1DA, 0xFF262A36)
+    /** The two edges of anything that stands out of the screen. */
+    val edgeLight = if (light) Color(0xF2FFFFFF) else Color(0xFF3B414F); val edgeDark = if (light) Color(0x7A8592A5) else Color(0xE0050609)
     val signal: Color get() = if (light) C.AmberDeep else C.Amber
-}
-
-private fun Modifier.metal(f: WFinish) = drawWithCache {
-    val fill = Brush.verticalGradient(f.body); val sheen = Brush.linearGradient(listOf(Color.White.copy(alpha = 0.22f), Color.Transparent, Color.Black.copy(alpha = 0.12f)), Offset.Zero, Offset(size.width, size.height * 0.8f))
-    // Brushed: hair lines across, always the same ones.
-    val rnd = java.util.Random(7); val step = 2.2f.dp.toPx(); val hair = List((size.height / step).toInt()) { rnd.nextFloat() - 0.5f }
-    onDrawBehind { drawRect(fill); hair.forEachIndexed { i, a -> drawRect(if (a > 0) Color.White.copy(alpha = a * 0.09f) else Color.Black.copy(alpha = -a * 0.09f), Offset(0f, i * step), Size(size.width, 1f)) }; drawRect(sheen) }
 }
 
 /** The Wheel look: a small screen in a metal body, and one wheel that works all of it. */
 @Composable
 fun WheelScreen(nav: Nav) {
-    val set by AppState.settings.collectAsState(); val st by Playback.state.collectAsState(); val f = WFinish.of(set.wheelFinish); val ink = remember(set.wheelLight) { WInk(set.wheelLight) }; val scope = rememberCoroutineScope()
+    val set by AppState.settings.collectAsState(); val st by Playback.state.collectAsState(); val f = remember(set.wheelFinish) { WFinish.of(set.wheelFinish) }; val deep = wheelDeep(set); val surface = wheelSurface(set); val ink = remember(set.wheelLight, set.wheelFlat) { WInk(set.wheelLight, set.wheelFlat) }; val scope = rememberCoroutineScope()
     val t = st.current; val lib by AppState.library.collectAsState()
     // A song picked somewhere else (the library, a search) is shown when the wheel comes back.
     DisposableEffect(Unit) { Wheel.ready(); val id = Playback.state.value.current?.id ?: 0L; if (id != 0L && id != Wheel.seen) Wheel.now(); onDispose { Wheel.seen = Playback.state.value.current?.id ?: 0L; Wheel.letter = null } }
@@ -128,16 +110,16 @@ fun WheelScreen(nav: Nav) {
     // Now playing goes back to its plain face when nobody turns anything.
     LaunchedEffect(Wheel.mode, hand.touched) { if (Wheel.mode != WMode.PLAY && Wheel.mode != WMode.WORDS) { delay(6000); hand.settle(); Wheel.mode = WMode.PLAY } }
 
-    BoxWithConstraints(Modifier.fillMaxSize().metal(f).statusBarsPadding().navigationBarsPadding()) {
+    BoxWithConstraints(Modifier.fillMaxSize().metal(f, surface).statusBarsPadding().navigationBarsPadding()) {
         val wheel = minOf(maxWidth * 0.74f, maxHeight * 0.38f)
         Column(Modifier.fillMaxSize().padding(top = 10.dp, bottom = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Glass(f, ink, Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp).tourTarget("display")) {
+            Glass(f, ink, deep, Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp).tourTarget("display")) {
                 Column(Modifier.fillMaxSize()) {
                     TitleLine(page, st, ink)
                     val depth = Wheel.stack.size; var was by remember { mutableIntStateOf(depth) }; val forward = depth >= was; SideEffect { was = depth }
                     AnimatedContent(page, Modifier.weight(1f).fillMaxWidth().clipToBounds(), transitionSpec = { (slideInHorizontally(tween(230)) { if (forward) it else -it }) togetherWith (slideOutHorizontally(tween(230)) { if (forward) -it else it }) }, label = "page") { p ->
                         when (p.kind) {
-                            Wheel.NOW -> if (t != null) NowFace(st, t, ink, hand) else Box(Modifier.fillMaxSize())
+                            Wheel.NOW -> if (t != null) NowFace(st, t, ink, deep, hand) else Box(Modifier.fillMaxSize())
                             "covers" -> CoverRow(p, hand, ink)
                             else -> { val rows = wheelRows(p, nav); if (p === page) SideEffect { hand.rows = rows; if (p.sel > rows.lastIndex) p.sel = rows.lastIndex.coerceAtLeast(0) }
                                 if (p.kind == "main" || p.kind == "music") Row(Modifier.fillMaxSize()) { Menu(p, rows, ink, st, Modifier.weight(1.5f), hand); Drift(t, lib, Modifier.weight(1f).fillMaxHeight(), hand.touched) }
@@ -148,7 +130,7 @@ fun WheelScreen(nav: Nav) {
                 Wheel.letter?.let { l -> Box(Modifier.align(Alignment.Center).size(112.dp).shadow(18.dp, RoundedCornerShape(26.dp)).background(Brush.verticalGradient(listOf(Color(0xF22C303B), Color(0xF2141720))), RoundedCornerShape(26.dp)).border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(26.dp)), contentAlignment = Alignment.Center) { Text(l, style = display(54.sp, color = Color.White)) } }
             }
             Spacer(Modifier.height(16.dp))
-            Ring(f, wheel, hand, scope)
+            Ring(f, surface, deep, wheel, hand, scope)
         }
     }
 }
@@ -216,7 +198,7 @@ private class WheelHand {
 // ---- the wheel ----
 
 @Composable
-private fun Ring(f: WFinish, d: Dp, hand: WheelHand, scope: kotlinx.coroutines.CoroutineScope) {
+private fun Ring(f: WFinish, surface: Int, deep: Float, d: Dp, hand: WheelHand, scope: kotlinx.coroutines.CoroutineScope) {
     var down by remember { mutableStateOf(WheelTurn.Zone.NONE) }; var finger by remember { mutableStateOf<Offset?>(null) }; val warm = C.Amber
     val pace by rememberUpdatedState(floatArrayOf(0.65f, 1f, 1.5f)[AppState.settings.collectAsState().value.wheelSpeed.coerceIn(0, 2)])
     Box(Modifier.size(d + 16.dp), contentAlignment = Alignment.Center) {
@@ -250,29 +232,12 @@ private fun Ring(f: WFinish, d: Dp, hand: WheelHand, scope: kotlinx.coroutines.C
                 } finally { run?.cancel(); down = WheelTurn.Zone.NONE; finger = null; if (turner.turning) hand.lifted() }
             }
         }) {
-            Box(Modifier.fillMaxSize().drawWithCache {
-                val c = Offset(size.width / 2, size.height / 2); val r = size.width / 2; val rc = r * INNER; val px = 1.dp.toPx()
-                val ring = Path().apply { addOval(androidx.compose.ui.geometry.Rect(c, r)) }; val hub = Path().apply { addOval(androidx.compose.ui.geometry.Rect(c, rc + 3 * px)) }
-                val groove = Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.55f), Color.White.copy(alpha = 0.45f)), 0f, size.height); val face = Brush.verticalGradient(f.ring)
-                val shine = Brush.radialGradient(listOf(Color.White.copy(alpha = if (f.print.red > 0.6f) 0.13f else 0.7f), Color.Transparent), Offset(c.x - r * 0.35f, c.y - r * 0.75f), r * 1.1f)
-                val dish = Brush.verticalGradient(listOf(f.body[2], f.body[1], f.body[0]), c.y - rc, c.y + rc); val dishDown = Brush.verticalGradient(listOf(lerpColor(f.body[2], Color.Black, 0.35f), f.body[2]), c.y - rc, c.y + rc)
-                val rim = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.55f), Color.Black.copy(alpha = 0.3f)), c.y - rc, c.y + rc)
-                onDrawBehind {
-                    drawCircle(Brush.radialGradient(0.86f to Color.Black.copy(alpha = 0.28f), 1f to Color.Transparent, center = c.copy(y = c.y + 5 * px), radius = r + 12 * px), r + 12 * px, c.copy(y = c.y + 5 * px))
-                    drawCircle(groove, r + 3 * px, c); drawPath(ring, face); drawPath(ring, shine)
-                    clipPath(ring) { clipPath(hub, ClipOp.Difference) {
-                        val a = when (down) { WheelTurn.Zone.MENU -> -135f; WheelTurn.Zone.NEXT -> -45f; WheelTurn.Zone.PLAY -> 45f; WheelTurn.Zone.PREV -> 135f; else -> null }
-                        if (a != null) drawArc(Brush.radialGradient(listOf(Color.Black.copy(alpha = 0.34f), Color.Black.copy(alpha = 0.10f)), c, r), a, 90f, true, c - Offset(r, r), Size(r * 2, r * 2))
-                        finger?.let { p -> drawCircle(Brush.radialGradient(listOf(warm.copy(alpha = 0.55f), Color.Transparent), p, r * 0.42f), r * 0.42f, p) }
-                    } }
-                    drawCircle(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.Transparent, Color.Black.copy(alpha = 0.25f))), r - px, c, style = Stroke(1.5f * px))
-                    drawCircle(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.6f), Color.White.copy(alpha = 0.28f)), c.y - rc, c.y + rc), rc + 3 * px, c)
-                    val pressed = down == WheelTurn.Zone.CENTRE; drawCircle(if (pressed) dishDown else dish, rc, c); drawCircle(rim, rc - 0.7f * px, c, style = Stroke(1.4f * px))
-                }
-            })
+            Box(Modifier.fillMaxSize().wheelFace(f, surface, deep, warm, { down }, { finger }))
+            // Cut into the ring: a lit lower edge on a light ring, a dark upper edge on a dark one.
+            val cut = if (deep == 0f) Color.Transparent else if (f.ringLight) Color.White else Color.Black.copy(alpha = 0.85f); val cutBy = with(androidx.compose.ui.platform.LocalDensity.current) { 1.2.dp.toPx() } * if (f.ringLight) 1 else -1
             val at = d * (0.5f * (1f + INNER) / 2f)
-            Text("MENU", style = body(14.sp, FontWeight.Bold, f.print).copy(letterSpacing = 1.2.sp), modifier = Modifier.align(Alignment.Center).offset(y = -at))
-            Ico(NEXT, f.print, 24.dp, Modifier.align(Alignment.Center).offset(x = at), filled = true); Ico(PREV, f.print, 24.dp, Modifier.align(Alignment.Center).offset(x = -at), filled = true); Ico(PLAY, f.print, 24.dp, Modifier.align(Alignment.Center).offset(y = at), filled = true)
+            Text("MENU", style = body(14.sp, FontWeight.Bold, f.print).copy(letterSpacing = 1.2.sp, shadow = Shadow(cut, Offset(0f, cutBy), 0.5f)), modifier = Modifier.align(Alignment.Center).offset(y = -at))
+            Mark(NEXT, f.print, cut, if (f.ringLight) 1.2.dp else (-1.2).dp, Modifier.align(Alignment.Center).offset(x = at)); Mark(PREV, f.print, cut, if (f.ringLight) 1.2.dp else (-1.2).dp, Modifier.align(Alignment.Center).offset(x = -at)); Mark(PLAY, f.print, cut, if (f.ringLight) 1.2.dp else (-1.2).dp, Modifier.align(Alignment.Center).offset(y = at))
             // The same five buttons for screen readers.
             @Composable fun BoxScope.say(what: String, x: Dp, y: Dp, act: () -> Unit) { Box(Modifier.align(Alignment.Center).offset(x, y).size(56.dp).semantics { role = Role.Button; contentDescription = what; onClick { act(); true } }) }
             say("Menu, back", 0.dp, -at) { hand.menu() }; say("Next song", at, 0.dp) { Playback.next() }; say("Previous song", -at, 0.dp) { Playback.previous() }; say("Play or pause", 0.dp, at) { hand.play() }
@@ -281,7 +246,10 @@ private fun Ring(f: WFinish, d: Dp, hand: WheelHand, scope: kotlinx.coroutines.C
     }
 }
 
-private const val INNER = 0.37f
+/** A mark cut into the ring. */
+@Composable
+private fun Mark(d: String, c: Color, edge: Color, by: Dp, m: Modifier) { Box(m) { Ico(d, edge, 24.dp, Modifier.offset(y = by), filled = true); Ico(d, c, 24.dp, filled = true) } }
+
 private const val HOLD = 520L
 private const val NEXT = "M3 6v12l8-6zM11 6v12l8-6zM19 6h2.4v12H19z"
 private const val PREV = "M21 6v12l-8-6zM13 6v12l-8-6zM2.6 6H5v12H2.6z"
@@ -291,12 +259,11 @@ private const val PLAY = "M2.5 6v12l9-6zM14 6h2.8v12H14zM19 6h2.8v12H19z"
 
 /** The glass over the small screen: sunk into the metal, with a little light across it. */
 @Composable
-private fun Glass(f: WFinish, ink: WInk, m: Modifier, content: @Composable BoxScope.() -> Unit) {
-    val out = RoundedCornerShape(24.dp); val inn = RoundedCornerShape(17.dp)
-    Box(m.drawBehind { val p = 1.5.dp.toPx(); drawRoundRect(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.5f), Color.White.copy(alpha = if (f.light) 0.8f else 0.35f))), Offset(-p, -p), Size(size.width + 2 * p, size.height + 2 * p), CornerRadius(25.dp.toPx())) }
-        .background(Brush.verticalGradient(listOf(Color(0xFF0A0B0E), Color(0xFF17191F))), out).padding(8.dp)) {
-        Box(Modifier.fillMaxSize().clip(inn).background(Brush.verticalGradient(listOf(ink.top, ink.bottom))).drawWithContent {
-            drawContent(); drawRect(Brush.verticalGradient(listOf(Color.Black.copy(alpha = if (ink.light) 0.16f else 0.5f), Color.Transparent), endY = 8.dp.toPx()))
+private fun Glass(f: WFinish, ink: WInk, deep: Float, m: Modifier, content: @Composable BoxScope.() -> Unit) {
+    val inn = RoundedCornerShape(17.dp)
+    Box(m.screenFrame(f, deep).padding(10.dp)) {
+        Box(Modifier.fillMaxSize().clip(inn).background(Brush.linearGradient(listOf(ink.top, ink.bottom))).drawWithContent {
+            drawContent(); drawRect(Brush.verticalGradient(listOf(Color.Black.copy(alpha = if (ink.light) 0.16f else 0.5f), Color.Transparent), endY = 10.dp.toPx())); if (!ink.flat) drawRect(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = if (ink.light) 0.12f else 0.36f), Color.Transparent), endX = 8.dp.toPx()))
             drawRect(Brush.linearGradient(0f to Color.White.copy(alpha = 0.055f), 0.42f to Color.White.copy(alpha = 0.012f), 0.425f to Color.Transparent, start = Offset.Zero, end = Offset(size.width, size.height * 0.75f)))
         }, content = content)
     }
@@ -313,6 +280,14 @@ private fun TitleLine(p: WPage, st: PlayState, ink: WInk) {
     }
 }
 
+/** The chosen row stands out of the screen. */
+private fun Modifier.litRow(ink: WInk) = if (ink.flat) background(Brush.verticalGradient(listOf(C.AmberLight, C.Amber, lerpColor(C.Amber, C.AmberDeep, 0.45f)))).drawBehind { drawRect(Color.White.copy(alpha = 0.45f), size = Size(size.width, 1.dp.toPx())); drawRect(Color.Black.copy(alpha = 0.22f), Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx())) }
+    else drawBehind {
+    val u = 1.dp.toPx(); val at = Offset(6 * u, 3 * u); val sz = Size(size.width - 12 * u, size.height - 6 * u); val r = 12 * u
+    lift(at, sz, r, C.Amber, ink.edgeLight, ink.edgeDark, 3 * u, 6 * u); drawRoundRect(Brush.verticalGradient(listOf(lerpColor(C.Amber, C.AmberLight, 0.7f), C.Amber, lerpColor(C.Amber, C.AmberDeep, 0.45f)), at.y, at.y + sz.height), at, sz, CornerRadius(r))
+    drawRoundRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.55f), Color.Transparent, Color.Black.copy(alpha = 0.28f)), at.y, at.y + sz.height), at + Offset(0.6f * u, 0.6f * u), Size(sz.width - 1.2f * u, sz.height - 1.2f * u), CornerRadius(r), style = Stroke(1.2f * u))
+}
+
 @Composable
 private fun Menu(p: WPage, rows: List<WRow>, ink: WInk, st: PlayState, m: Modifier, hand: WheelHand) {
     val two = rows.any { it.sub.isNotEmpty() || it.track != null }; val h = if (two) 54.dp else 46.dp; val list = rememberLazyListState(initialFirstVisibleItemIndex = (p.sel - 2).coerceAtLeast(0)); val nowId = st.current?.id
@@ -326,9 +301,9 @@ private fun Menu(p: WPage, rows: List<WRow>, ink: WInk, st: PlayState, m: Modifi
     }
     Box(m) {
         LazyColumn(Modifier.fillMaxSize(), state = list) { itemsIndexed(rows) { i, r -> val on = i == p.sel; val text = if (on) C.OnAccent else ink.hi; val soft = if (on) C.OnAccent.copy(alpha = 0.82f) else ink.mid
-            Row(Modifier.fillMaxWidth().height(h).then(if (on) Modifier.background(Brush.verticalGradient(listOf(C.AmberLight, C.Amber, lerpColor(C.Amber, C.AmberDeep, 0.45f)))).drawBehind { drawRect(Color.White.copy(alpha = 0.45f), size = Size(size.width, 1.dp.toPx())); drawRect(Color.Black.copy(alpha = 0.22f), Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx())) } else Modifier)
-                .clickable(remember { MutableInteractionSource() }, null) { p.sel = i; Wheel.notch(true); hand.touched++; r.go() }.semantics { selected = on }.padding(start = if (r.album != null) 8.dp else 14.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (r.album != null) { Thumb(r.album, 40.dp); Spacer(Modifier.width(11.dp)) }
+            Row(Modifier.fillMaxWidth().height(h).then(if (on) Modifier.litRow(ink) else Modifier)
+                .clickable(remember { MutableInteractionSource() }, null) { p.sel = i; Wheel.notch(true); hand.touched++; r.go() }.semantics { selected = on }.padding(start = if (r.album != null) 12.dp else 16.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (r.album != null) { Thumb(r.album, 38.dp); Spacer(Modifier.width(11.dp)) }
                 Column(Modifier.weight(1f)) {
                     Text(r.title, style = body(if (two) 16.sp else 17.sp, FontWeight.Bold, text), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = if (on) Modifier.basicMarquee(initialDelayMillis = 1100) else Modifier)
                     if (two && (r.sub.isNotEmpty())) Text(r.sub, style = body(12.5.sp, FontWeight.Medium, soft), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -394,14 +369,14 @@ private fun CoverRow(p: WPage, hand: WheelHand, ink: WInk) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun NowFace(st: PlayState, t: Track, ink: WInk, hand: WheelHand) {
+private fun NowFace(st: PlayState, t: Track, ink: WInk, deep: Float, hand: WheelHand) {
     val stats by AppState.stats.collectAsState(); val stars = stats[t.id]?.rating ?: 0; val take = Takeover.isTakeover(t); val takeArt by Takeover.art.collectAsState(); val own = rememberArtBitmap(albumOf(t)); val art = if (take) takeArt else own
     if (Wheel.mode == WMode.WORDS) { Words(st, t, ink, hand); return }
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         // The cover gets all the room the words leave.
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 8.dp), contentAlignment = Alignment.Center) {
             val side = minOf(maxWidth, maxHeight); val s = RoundedCornerShape(9.dp)
-            Crossfade(t.id to art, animationSpec = tween(320), label = "art") { (_, b) -> Box(Modifier.size(side).shadow(16.dp, s).clip(s).background(Brush.linearGradient(listOf(Color(0xFF3A3F52), Color(0xFF1A1D28)))).border(1.dp, Color.White.copy(alpha = 0.16f), s), contentAlignment = Alignment.Center) { if (b != null) Image(b.asImageBitmap(), "Cover", Modifier.fillMaxSize(), contentScale = ContentScale.Crop) else Ico(I.Note, Color(0xFF9AA0B4), side * 0.3f) } }
+            Crossfade(t.id to art, animationSpec = tween(320), label = "art") { (_, b) -> Box(Modifier.size(side).then(if (ink.flat) Modifier.shadow(16.dp, s) else Modifier.drawBehind { val u = 1.dp.toPx(); lift(Offset.Zero, size, 9 * u, ink.bottom, ink.edgeLight, ink.edgeDark, 5 * u * deep, 10 * u) }).clip(s).background(Brush.linearGradient(listOf(Color(0xFF3A3F52), Color(0xFF1A1D28)))).border(1.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = 0.45f), Color.White.copy(alpha = 0.06f), Color.Black.copy(alpha = 0.35f))), s), contentAlignment = Alignment.Center) { if (b != null) Image(b.asImageBitmap(), "Cover", Modifier.fillMaxSize(), contentScale = ContentScale.Crop) else Ico(I.Note, Color(0xFF9AA0B4), side * 0.3f) } }
         }
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(if (take) t.title else ArtRepo.cleanSongTitle(t.title).ifBlank { t.title }, style = body(19.sp, FontWeight.Bold, ink.hi), maxLines = 1, modifier = Modifier.basicMarquee(initialDelayMillis = 1500))
@@ -436,8 +411,8 @@ private fun Foot(st: PlayState, t: Track, stars: Int, ink: WInk, hand: WheelHand
 private fun Bar(at: () -> Float, ink: WInk, m: Modifier, grip: Color?) {
     Box(m.height(if (grip != null) 20.dp else 12.dp).drawBehind {
         val h = 9.dp.toPx(); val y = (size.height - h) / 2; val r = CornerRadius(h / 2); val w = size.width * at()
-        drawRoundRect(ink.well, Offset(0f, y), Size(size.width, h), r); drawRoundRect(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.35f), Color.Transparent), y, y + h), Offset(0f, y), Size(size.width, h), r)
-        if (w > 1f) drawRoundRect(Brush.verticalGradient(listOf(C.AmberLight, C.Amber, C.AmberDeep), y, y + h), Offset(0f, y), Size(w.coerceAtLeast(h), h), r)
+        if (!ink.flat) drawRoundRect(if (ink.light) Color.White else Color.White.copy(alpha = 0.13f), Offset(0f, y + 1.dp.toPx()), Size(size.width, h), r); drawRoundRect(ink.well, Offset(0f, y), Size(size.width, h), r); drawRoundRect(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.35f), Color.Transparent), y, y + h), Offset(0f, y), Size(size.width, h), r)
+        if (w > 1f) { drawRoundRect(Brush.verticalGradient(listOf(C.AmberLight, C.Amber, C.AmberDeep), y, y + h), Offset(0f, y), Size(w.coerceAtLeast(h), h), r); if (!ink.flat) drawRoundRect(Color.White.copy(alpha = 0.35f), Offset(h * 0.4f, y + h * 0.18f), Size((w - h * 0.8f).coerceAtLeast(0f), h * 0.2f), CornerRadius(h)) }
         if (grip != null) { val x = w.coerceIn(8.dp.toPx(), size.width - 8.dp.toPx()); val c = Offset(x, size.height / 2); drawCircle(Color.Black.copy(alpha = 0.35f), 10.5f.dp.toPx(), c.copy(y = c.y + 1.5.dp.toPx())); drawCircle(Brush.verticalGradient(listOf(Color.White, Color(0xFFC9CED6))), 9.5f.dp.toPx(), c); drawCircle(grip, 3.5f.dp.toPx(), c) }
     })
 }
@@ -457,13 +432,3 @@ private fun Words(st: PlayState, t: Track, ink: WInk, hand: WheelHand) {
     LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(horizontal = 18.dp, vertical = 22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { itemsIndexed(lines) { i, l -> Text(l.text.ifBlank { "♪" }, style = body(if (i == on) 20.sp else 17.sp, if (i == on) FontWeight.Bold else FontWeight.SemiBold, if (i == on) ink.signal else if (timed && i < on) ink.low else ink.hi).copy(lineHeight = 26.sp), modifier = Modifier.fillMaxWidth().then(if (timed) Modifier.clickable { Playback.seekTo((l.timeMs - late).coerceAtLeast(0)) } else Modifier)) } }
 }
 
-/** Settings › Look, for the Wheel: its metal and its screen. */
-@Composable
-fun WheelLook(s: AppSettings) {
-    Text("Metal: ${WFinish.of(s.wheelFinish).name}", style = body(14.sp, FontWeight.Bold), modifier = Modifier.padding(top = 6.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { WFinish.ALL.forEach { f -> val on = f.id == WFinish.of(s.wheelFinish).id
-        Box(Modifier.size(48.dp).then(if (on) Modifier.border(2.dp, C.Amber, CircleShape) else Modifier).padding(5.dp).shadow(5.dp, CircleShape).background(Brush.verticalGradient(f.body), CircleShape).clip(CircleShape).clickable { AppState.update { it.copy(wheelFinish = f.id) } }.semantics { contentDescription = "${f.name}${if (on) ", chosen" else ""}" }, contentAlignment = Alignment.Center) { Box(Modifier.size(19.dp).background(Brush.verticalGradient(f.ring), CircleShape)) } } }
-    Text("Screen", style = body(14.sp, FontWeight.Bold), modifier = Modifier.padding(top = 6.dp)); Segmented(listOf("Dark", "Light"), if (s.wheelLight) 1 else 0) { i -> AppState.update { it.copy(wheelLight = i == 1) } }
-    Text("How far a turn goes", style = body(14.sp, FontWeight.Bold), modifier = Modifier.padding(top = 6.dp)); Segmented(listOf("Slow", "Normal", "Fast"), s.wheelSpeed.coerceIn(0, 2)) { i -> AppState.update { it.copy(wheelSpeed = i) } }
-    Text("Click sound", style = body(14.sp, FontWeight.Bold), modifier = Modifier.padding(top = 6.dp)); Segmented(listOf("Off", "On"), if (s.wheelSound) 1 else 0) { i -> AppState.update { it.copy(wheelSound = i == 1) } }
-}

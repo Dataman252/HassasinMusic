@@ -91,10 +91,13 @@ fun wheelRows(p: WPage, nav: Nav): List<WRow> {
         "genres" -> remember(lib) { Abc.sort(lib.tracks.filter { it.genre.isNotBlank() }.groupBy { it.genre }.toList(), { it.first }).map { (n, l) -> WRow(n, songs(l.size), next = true, letter = { letterOf(n) }, tracks = { l }) { Wheel.open(WPage("genre", n, n)) } } }
         "folders" -> remember(lib) { Abc.sort(lib.tracks.groupBy { it.folder }.toList(), { it.first.substringAfterLast('/') }).map { (n, l) -> WRow(n.substringAfterLast('/'), songs(l.size), next = true, letter = { letterOf(n.substringAfterLast('/')) }, tracks = { l }) { Wheel.open(WPage("folder", n.substringAfterLast('/'), n)) } } }
         "options" -> remember { options(nav) }
-        "settings" -> listOf(
+        "settings" -> listOfNotNull(
             WRow("Shuffle", value = if (set.shuffle) "On" else "Off") { Playback.setShuffle(!set.shuffle) },
             WRow("Repeat", value = listOf("Off", "All", "One")[set.repeat.coerceIn(0, 2)]) { Playback.cycleRepeat() },
-            WRow("Finish", value = WFinish.of(set.wheelFinish).name) { AppState.update { it.copy(wheelFinish = WFinish.after(it.wheelFinish).id) } },
+            WRow("Style", value = if (set.wheelFlat) "Flat" else "Raised") { AppState.update { it.copy(wheelFlat = !it.wheelFlat) } },
+            WRow("Metal", value = WFinish.nameOf(set.wheelFinish, set.wheelMine)) { AppState.update { it.copy(wheelFinish = WFinish.after(it.wheelFinish, it.wheelMine)) } },
+            if (set.wheelFlat) null else WRow("Surface", value = listOf("Brushed", "Satin", "Polished")[set.wheelSurface.coerceIn(0, 2)]) { AppState.update { it.copy(wheelSurface = (it.wheelSurface + 1) % 3) } },
+            WRow("Make a metal", next = true) { nav.go(Route.SettingsPage("look")) },
             WRow("Screen", value = if (set.wheelLight) "Light" else "Dark") { AppState.update { it.copy(wheelLight = !it.wheelLight) } },
             WRow("Wheel speed", value = listOf("Slow", "Normal", "Fast")[set.wheelSpeed.coerceIn(0, 2)]) { AppState.update { it.copy(wheelSpeed = (it.wheelSpeed + 1) % 3) } },
             WRow("Click sound", value = if (set.wheelSound) "On" else "Off") { AppState.update { it.copy(wheelSound = !it.wheelSound) } },

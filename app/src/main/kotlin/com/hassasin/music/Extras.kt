@@ -130,6 +130,13 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.28.0" to listOf(
+            "Wheel look: real depth. The screen, the wheel, the middle button, the cover and the chosen row stand out of the metal or sink into it, lit from the top left",
+            "Prefer it plain? Choose the Flat style to keep the wheel as it was",
+            "Make your own metals: pick a colour for the body, the wheel and the middle (Settings › Look, tap +). Keep up to eight",
+            "Five new metals: Rose gold, Copper, Emerald, Violet and Onyx",
+            "Choose the surface (brushed, satin or polished) and how strong the depth is",
+        ),
         "0.27.1" to listOf(
             "Wheel look: the album art on Now playing is much bigger, and so are the pictures in Covers",
         ),
