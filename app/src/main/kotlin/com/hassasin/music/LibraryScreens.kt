@@ -162,7 +162,7 @@ private fun GlowTile(tile: Tile, onClick: () -> Unit) {
 fun AlbumCard(a: Album, size: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
     Column(Modifier.width(size).clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick)) {
         Box {
-            ArtBox(a, size, 14.dp)
+            ArtBox(a, size, 14.dp, Modifier.coverPlace("card:${a.key}", 14.dp))
             if (a.hiRes) Text(
                 "HI-RES", style = mono(9.sp, FontWeight.Bold, C.AmberText),
                 modifier = Modifier.padding(8.dp).background(Color(0xBF05060C), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 3.dp).align(Alignment.BottomStart),
@@ -180,7 +180,7 @@ fun AlbumGrid(nav: Nav, lib: LibraryData, pad: PaddingValues) {
     val albums = lib.albums
     ZoomPane(
         "albums", albums.size, { albums[it].key },
-        { i -> val a = albums[i]; ZItem("a${a.key}", a.title, a.artist, albumMeta(a), a.hiRes, onClick = { nav.go(Route.AlbumDetail(a.key)) }, pic = { m, s, c -> ArtBox(a, s, c, m) }) },
+        { i -> val a = albums[i]; ZItem("a${a.key}", a.title, a.artist, albumMeta(a), a.hiRes, onClick = { nav.go(Route.AlbumDetail(a.key)) }, pic = { m, s, c -> ArtBox(a, s, c, if (LibSize.pinching) m else m.coverPlace("card:${a.key}", c)) }) },
         letter = { i -> albums.getOrNull(i)?.title?.let(::letterOf) },
         pad = PaddingValues(top = pad.calculateTopPadding(), bottom = pad.calculateBottomPadding()),
     )
@@ -409,7 +409,7 @@ fun AlbumScreen(nav: Nav, key: String) {
                 androidx.compose.runtime.LaunchedEffect(a.tracks) { Select.pool = a.tracks }
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                     // Scroll parallax: the cover moves at half speed, shrinks a little and fades as the songs come up.
-                    ArtBox(a, 240.dp, 22.dp, Modifier.graphicsLayer {
+                    ArtBox(a, 240.dp, 22.dp, Modifier.coverPlace("album:${a.key}", 22.dp).graphicsLayer {
                         val off = when (list.firstVisibleItemIndex) { 0 -> 0f; 1 -> list.firstVisibleItemScrollOffset.toFloat(); else -> size.height * 2 }
                         val p = (off / size.height).coerceIn(0f, 1f)
                         translationY = off * 0.5f
@@ -530,7 +530,10 @@ fun LibraryHub(nav: Nav) {
                 RoundButton(I.Settings, "Settings", { nav.go(Route.Settings) })
             }
             UpdateBanner(Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
-            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // The chosen tab is in view, also after coming back from a page.
+            val here = vis.indexOfFirst { it.kind == curKind }.coerceAtLeast(0); val tabs = androidx.compose.foundation.lazy.rememberLazyListState((here - 1).coerceAtLeast(0))
+            androidx.compose.runtime.LaunchedEffect(here) { val i = tabs.layoutInfo.visibleItemsInfo.firstOrNull { it.index == here }; if (i == null || i.offset < 0 || i.offset + i.size > tabs.layoutInfo.viewportEndOffset) tabs.animateScrollToItem((here - 1).coerceAtLeast(0)) }
+            LazyRow(state = tabs, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(vis, key = { it.kind }) { t ->
                     val on = t.kind == curKind
                     val shape = RoundedCornerShape(20.dp)
@@ -564,8 +567,8 @@ fun LibraryHub(nav: Nav) {
                 targetState = curKind,
                 transitionSpec = {
                     val dir = vis.indexOfFirst { it.kind == targetState } - vis.indexOfFirst { it.kind == initialState }
-                    (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220)) + androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(260)) { if (dir > 0) it / 10 else -it / 10 }) togetherWith
-                        androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(140))
+                    (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220)) + androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(260)) { if (dir > 0) it / 3 else -it / 3 }) togetherWith
+                        (androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(160)) + androidx.compose.animation.slideOutHorizontally(androidx.compose.animation.core.tween(260)) { if (dir > 0) -it / 3 else it / 3 })
                 },
                 modifier = Modifier.weight(1f),
                 label = "library tab",

@@ -100,7 +100,7 @@ fun wheelRows(p: WPage, nav: Nav): List<WRow> {
         "settings" -> listOfNotNull(
             WRow("Shuffle", value = if (set.shuffle) "On" else "Off") { Playback.setShuffle(!set.shuffle) },
             WRow("Repeat", value = listOf("Off", "All", "One")[set.repeat.coerceIn(0, 2)]) { Playback.cycleRepeat() },
-            WRow("Crossfade", value = if (set.crossfadeSec == 0) "Off" else "${set.crossfadeSec} s") { AppState.update { val l = listOf(0, 2, 4, 6, 8, 12); it.copy(crossfadeSec = l[(l.indexOf(it.crossfadeSec) + 1) % l.size]) } },
+            WRow("Crossfade", value = Crossfade.label(set.crossfadeSec)) { AppState.update { val l = Crossfade.STEPS; it.copy(crossfadeSec = l[(l.indexOf(it.crossfadeSec) + 1) % l.size]) } },
             WRow("Style", value = if (set.wheelFlat) "Flat" else "Raised") { AppState.update { it.copy(wheelFlat = !it.wheelFlat) } },
             WRow("Metal", value = WFinish.nameOf(set.wheelFinish, set.wheelMine)) { AppState.update { it.copy(wheelFinish = WFinish.after(it.wheelFinish, it.wheelMine)) } },
             if (set.wheelFlat) null else WRow("Surface", value = listOf("Brushed", "Satin", "Flat")[set.wheelSurface.coerceIn(0, 2)]) { AppState.update { it.copy(wheelSurface = (it.wheelSurface + 1) % 3) } },
@@ -131,7 +131,9 @@ private fun options(nav: Nav): List<WRow> {
     if (t == null) { val l = h.tracks?.invoke() ?: emptyList(); return listOf(
         WRow("Play") { Wheel.back(); Wheel.play(l, 0, false) }, WRow("Shuffle") { Wheel.back(); if (l.isNotEmpty()) Wheel.play(l, l.indices.random(), true) },
         WRow("Add to the queue") { l.forEach { Playback.addToQueue(it) }; done("Added ${songs(l.size)}") }, WRow("Add to a playlist") { Wheel.back(); AddToPlaylist.songs = l }) }
-    return listOf(
+    val now = Playback.state.value.current?.id == t.id
+    return listOfNotNull(
+        if (now) WRow("Start and end", next = true) { Wheel.back(); CueSheet.track = t } else null,
         WRow("Play next") { Playback.playNext(t); done("Plays next") }, WRow("Add to the queue") { Playback.addToQueue(t); done("Added to the queue") }, WRow("Add to a playlist") { Wheel.back(); AddToPlaylist.songs = listOf(t) },
         WRow("Go to the album", next = true) { Wheel.back(); albumOf(t)?.let { a -> AppState.library.value.albums.firstOrNull { it.key == t.albumKey }?.let { Wheel.open(WPage("album", it.title, it.key)) } ?: run { Wheel.note = "${a.title}: no album" } } },
         WRow("Go to the artist", next = true) { Wheel.back(); val n = LyricsRepo.mainArtist(t.artist); if (n.isBlank()) Wheel.note = "No artist" else Wheel.open(WPage("artist", n, n)) },

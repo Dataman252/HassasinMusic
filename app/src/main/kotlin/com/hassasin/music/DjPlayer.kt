@@ -1534,7 +1534,7 @@ val j = (k..k + 1).firstOrNull { !s.has(it) && p.ready >= min(p.total, (it + 2L)
         val x = FloatArray(512 * 2); var written = 0L; var quiet = 0; var n = 0
         t.play()
         while (active) {
-            engine.master = if (Dvc.on()) Dvc.gain() else 1f
+            engine.master = Dvc.gain()
             engine.render(x, 512)
             if (t.write(x, 0, x.size, AudioTrack.WRITE_BLOCKING) < 0) { dbg("output lost"); break }
             written += 512

@@ -130,6 +130,21 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.30.0" to listOf(
+            "Fixed: after some hours the app could come back with its default settings. Settings are now saved safely, with a second copy to fall back on",
+            "New movement: the cover flies from the small player into Now playing and from an album to its page, pages slide all the way, and buttons give under the finger",
+            "Fixed: the cover on Now playing could be soft after a visit to the library (it used the list's small copy)",
+            "Small player: swipe up to open it, sideways for the next or previous song",
+            "Smoother: the app uses your screen's full refresh rate, and Android prepares its code ahead of time",
+            "New: Auto crossfade (Settings › Playback › Crossfade). The app listens ahead, leaves a song before it gets quiet and starts the next one where its music is there, so there is no silence and no low part in between",
+            "Auto chooses the place and the length for each pair of songs, and shows what it will do next",
+            "With Auto on, Next starts the new song at its music too",
+            "New button on Now playing: Start and end. Set where a song begins and where it goes on to the next, gapless or with a fade. Your points come before Auto and work with crossfade off too",
+            "Crossfade: the change between two songs is lined up more exactly, and the old song waits until the next one really sounds. Gapless has no hole any more",
+            "On the beat: with points of your own the change moves by up to one beat, so the next song comes in on its beat and the rhythm goes on",
+            "Volume knob: turn slowly for Precise, half a percent at a time, also between the phone's own 15 steps",
+            "Volume: the number and the words around it tremble and glow more the louder it gets, and burst when you go past 100 %",
+        ),
         "0.29.0" to listOf(
             "Crossfade is now a real one: the end of a song and the start of the next play together. Before, the first only faded to silence and then the next came in",
             "Next and Previous crossfade too, in up to 3 seconds. Pressing again skips at once",

@@ -592,10 +592,12 @@ fun SettingsPageScreen(nav: Nav, key: String) {
                 }
                 "playback" -> {
                     item {
-                        ChoiceRow("Crossfade between songs", listOf(0, 2, 4, 6, 8, 12).map { it.toString() to (if (it == 0) "Off" else "$it s") }, s.crossfadeSec.toString(),
-                            "The end of a song and the start of the next play together. Next and Previous fade too, in up to 3 seconds. On USB and direct outputs, which take one song at a time, the end fades out and the next song fades in; not in bit-perfect USB mode.") { k -> AppState.update { it.copy(crossfadeSec = k.toInt()) } }
+                        val autoLine by AutoFade.line.collectAsState()
+                        ChoiceRow("Crossfade between songs", Crossfade.STEPS.map { it.toString() to Crossfade.label(it) }, s.crossfadeSec.toString(),
+                            if (s.crossfadeSec == Crossfade.AUTO) "Listens ahead for quiet endings, silences and slow starts, and changes songs where the music stays loud. The length is chosen for each pair of songs. On USB and direct outputs, which take one song at a time, it jumps from the last loud moment to the first." + autoLine.let { if (it.isEmpty()) "" else "\n\n$it" }
+                            else "The end of a song and the start of the next play together. Next and Previous fade too, in up to 3 seconds. On USB and direct outputs, which take one song at a time, the end fades out and the next song fades in; not in bit-perfect USB mode.") { k -> AppState.update { it.copy(crossfadeSec = k.toInt()) } }
                     }
-                    if (s.crossfadeSec > 0) item {
+                    if (s.crossfadeSec != 0) item {
                         SettingRow("Keep albums gapless", if (s.crossfadeKeepAlbums) "On: songs that follow each other on an album play straight on" else "Off: album songs crossfade too", onClick = { AppState.update { it.copy(crossfadeKeepAlbums = !it.crossfadeKeepAlbums) } }) { Toggle(s.crossfadeKeepAlbums, "Keep albums gapless") { on -> AppState.update { it.copy(crossfadeKeepAlbums = on) } } }
                     }
                     item {

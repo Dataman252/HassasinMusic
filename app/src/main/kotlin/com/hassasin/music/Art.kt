@@ -60,6 +60,8 @@ object ArtRepo {
     private val memory = object : LruCache<String, Bitmap>(48 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
+    /** Covers that are in memory at their own full size. */
+    private val whole: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     private val info = HashMap<String, ArtInfo?>()
     private val missing = HashSet<String>()
     private var choices: MutableMap<String, ArtChoice> = mutableMapOf()
@@ -93,12 +95,13 @@ object ArtRepo {
 
     /** The album's picture: a chosen/downloaded one, else from the tags, else from the album's own folder. */
     suspend fun bitmap(album: Album, size: Int = 600): Bitmap? = withContext(Dispatchers.IO) {
-        memory.get(album.key)?.let { return@withContext it }
+        // A small copy made for a list is no good for Now playing: then it is read again, larger.
+        memory.get(album.key)?.let { if (max(it.width, it.height) >= size || album.key in whole) return@withContext it }
         if (album.key in missing) return@withContext null
         val (bmp, inf) = load(album)
         synchronized(info) { info[album.key] = inf }
         if (bmp == null) { missing += album.key; return@withContext null }
-        val scaled = scale(bmp, size)
+        val scaled = scale(bmp, size); if (scaled === bmp) whole += album.key else whole -= album.key
         memory.put(album.key, scaled)
         scaled
     }

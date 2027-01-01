@@ -1,5 +1,8 @@
 package com.hassasin.music
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.unit.dp
 import android.content.Context
 import android.os.Build
 import android.os.SystemClock
@@ -100,6 +103,14 @@ object Haptics {
     }
 
     /** A soft bump: a list reaching its end. */
+    /** Something bursts: a hard hit, then the pieces falling. */
+    fun boom() = send(200) {
+        if (thudOk && clickOk) VibrationEffect.startComposition()
+            .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, gain().coerceAtMost(1f)).addPrimitive(VibrationEffect.Composition.PRIMITIVE_THUD, gain().coerceAtMost(1f), 20)
+            .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, (0.5f * gain()).coerceAtMost(1f), 90).addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, (0.3f * gain()).coerceAtMost(1f), 70).compose()
+        else VibrationEffect.createPredefined(VibrationEffect.EFFECT_HEAVY_CLICK)
+    }
+
     fun bump() = send(60) {
         when {
             thudOk -> prim(VibrationEffect.Composition.PRIMITIVE_THUD, 0.45f)
@@ -156,9 +167,24 @@ class HapticIndication(private val inner: IndicationNodeFactory?) : IndicationNo
     override fun hashCode() = inner.hashCode() * 31 + 7
 }
 
-private class HapticNode(private val source: InteractionSource, innerNode: DelegatableNode?) : DelegatingNode() {
+/** Every press gives a little: what is under the finger sinks in and springs back. */
+private class HapticNode(private val source: InteractionSource, innerNode: DelegatableNode?) : DelegatingNode(), androidx.compose.ui.node.LayoutModifierNode {
+    private val sink = androidx.compose.animation.core.Animatable(0f)
+    /** Only while it moves does it cost a layer of its own. */
+    private var busy by androidx.compose.runtime.mutableStateOf(false)
     init { if (innerNode != null) delegate(innerNode) }
+    override fun androidx.compose.ui.layout.MeasureScope.measure(measurable: androidx.compose.ui.layout.Measurable, constraints: androidx.compose.ui.unit.Constraints): androidx.compose.ui.layout.MeasureResult {
+        val p = measurable.measure(constraints)
+        // The same few pixels on everything: a wide row must not shrink more than a button.
+        return layout(p.width, p.height) { if (!busy) p.place(0, 0) else p.placeWithLayer(0, 0) { val s = 1f - sink.value * (5.dp.toPx() / maxOf(size.width, size.height, 1f)).coerceAtMost(0.06f); scaleX = s; scaleY = s } }
+    }
     override fun onAttach() {
+        coroutineScope.launch {
+            source.interactions.collect {
+                if (it is PressInteraction.Press) launch { busy = true; sink.animateTo(1f, androidx.compose.animation.core.tween(90)) }
+                else if (it is PressInteraction.Release || it is PressInteraction.Cancel) launch { if (it is PressInteraction.Release && sink.value < 0.6f) sink.animateTo(0.8f, androidx.compose.animation.core.tween(60)); sink.animateTo(0f, androidx.compose.animation.core.spring(0.5f, 700f)); busy = false }
+            }
+        }
         coroutineScope.launch {
             source.interactions.collect { if (it is PressInteraction.Release) Haptics.click() }
         }

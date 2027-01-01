@@ -6,7 +6,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
 
-val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; prettyPrint = false }
+val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; prettyPrint = false; coerceInputValues = true; allowSpecialFloatingPointValues = true }
 
 @Serializable
 data class AppSettings(
@@ -60,7 +60,7 @@ data class AppSettings(
     val onlineOnWifiOnly: Boolean = false,
     /** Show the player (in the chosen look) on the lock screen while music plays. */
     val lockScreen: Boolean = true,
-    /** Seconds the end of a song fades out and the next fades in (0 = off). Songs of one album stay gapless. */
+    /** Seconds the end of a song and the start of the next play together (0 = off, -1 = Auto: [AutoFade] finds the place). */
     val crossfadeSec: Int = 0,
     /** No crossfade between songs that follow each other on one album (live and concept albums). */
     val crossfadeKeepAlbums: Boolean = false,
@@ -104,6 +104,9 @@ data class AppSettings(
     val dvcStep: Int = 20,
     /** Volume Boost steps above Android's maximum media volume, on the Phone output (0..3, 4 dB each). */
     val phoneBoost: Int = 0,
+    /** The knob between two steps, in dB below the upper one, and which step that is. */
+    val volumeFine: Double = 0.0,
+    val volumeFineAt: Int = 0,
     /** The app volume last used on each output (Phone, Hi-Res Direct...), so switching back returns to its level. */
     val volByOutput: Map<String, Int> = emptyMap(),
     /** How the cover changes with the song: "slide", "fade", "zoom", "flip". */
@@ -197,23 +200,40 @@ data class TrackStat(val plays: Int = 0, val lastPlayed: Long = 0, val rating: I
 @Serializable
 data class Resume(val queue: List<Long> = emptyList(), val index: Int = 0, val positionMs: Long = 0)
 
-/** Small JSON files in the app's private folder, written through a temp file so a crash never leaves half a file. */
+/**
+ * Small JSON files in the app's private folder. One writer at a time, through a temp file that is on the disk before it
+ * takes the old one's place, and the old one is kept as .bak: whatever happens, one of the two can be read.
+ */
 object Store {
     private lateinit var dir: File
 
     fun init(context: Context) { dir = context.filesDir }
+    /** For tests. */
+    internal fun at(folder: File) { dir = folder }
 
     fun file(name: String) = File(dir, name)
 
-    inline fun <reified T> load(name: String, default: T): T = runCatching {
-        val f = file(name)
-        if (!f.exists()) default else json.decodeFromString<T>(f.readText())
-    }.getOrDefault(default)
+    fun backup(name: String) = File(dir, "$name.bak")
 
-    inline fun <reified T> save(name: String, value: T) {
-        val f = file(name)
-        val tmp = File(f.parentFile, f.name + ".tmp")
-        tmp.writeText(json.encodeToString(value))
-        tmp.renameTo(f)
+    /** The file, or the one before it when that one can't be read. */
+    inline fun <reified T> load(name: String, default: T): T {
+        for (f in listOf(file(name), backup(name))) if (f.exists()) runCatching { return json.decodeFromString<T>(f.readText()) }.onFailure { e -> runCatching { android.util.Log.w("Store", "${f.name} can't be read: ${e.message}") } }
+        return default
+    }
+
+    inline fun <reified T> save(name: String, value: T) = write(name) { json.encodeToString(value) }
+
+    /** For what changes often: [value] is asked when it is this one's turn, so the newest always stays, and many changes in a row are written once. */
+    inline fun <reified T> saveLatest(name: String, crossinline value: () -> T) { if (waiting.add(name)) write(name) { waiting.remove(name); json.encodeToString(value()) } }
+
+    @PublishedApi internal val waiting: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    private val locks = java.util.concurrent.ConcurrentHashMap<String, Any>()
+    @PublishedApi internal fun write(name: String, text: () -> String) = synchronized(locks.getOrPut(name) { Any() }) {
+        val s = text(); val f = file(name); val tmp = File(f.parentFile, f.name + ".tmp")
+        java.io.FileOutputStream(tmp).use { it.write(s.toByteArray()); it.flush(); runCatching { it.fd.sync() } }
+        // Remixes and the small files in folders are deleted when they are not wanted any more: no second copy of those.
+        if (f.exists() && '/' !in name && !name.startsWith("remix-")) f.renameTo(backup(name))
+        if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
+        Unit
     }
 }

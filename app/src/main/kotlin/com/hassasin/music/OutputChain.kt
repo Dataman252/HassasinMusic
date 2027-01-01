@@ -143,7 +143,7 @@ object OutputChain {
         val sb = StringBuilder()
         sb.appendLine("Hassasin Music ${BuildConfig.VERSION_NAME} — output diagnostics")
         sb.appendLine("Phone: ${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE}), Android ${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT}, SoC ${if (Build.VERSION.SDK_INT >= 31) Build.SOC_MODEL else "?"}")
-        sb.appendLine("Output setting: ${Outputs.of(s.output).title} (${s.output})${if (s.dvc) ", DVC ${Dvc.label()}" else ""}${if (s.crossfadeSec > 0) ", crossfade ${s.crossfadeSec}s" else ""}")
+        sb.appendLine("Output setting: ${Outputs.of(s.output).title} (${s.output})${if (s.dvc) ", DVC ${Dvc.label()}" else ""}${if (s.crossfadeSec != 0) ", crossfade ${Crossfade.label(s.crossfadeSec)}" else ""}")
         sb.appendLine("Mixer: ${am.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)} Hz, ${am.getProperty(AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER)} frames")
         sb.appendLine()
         sb.appendLine("CHAIN")

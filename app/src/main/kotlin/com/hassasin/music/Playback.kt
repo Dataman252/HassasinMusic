@@ -91,7 +91,7 @@ private class MusicRenderersFactory(context: Context, /** For [Crossfade]'s seco
             .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
             .build()
         val android = DualSink.create(tuned, hires)
-        if (mixerOnly) return android
+        if (mixerOnly) return SlipSink(android)
         // Outermost: FLAC straight to the phone's audio chip in Battery saver (see FlacOffloadSink).
         // Chip FLAC (outermost): FLAC handed to Android's own player, which offloads it to the chip where it can.
         lateinit var usbSink: UsbAudioSink
@@ -300,7 +300,7 @@ object Playback {
         if (Takeover.active) Takeover.stop(restore = false)
         queue = tracks
         shuffle?.let { setShuffle(it) }
-        player.setMediaItems(tracks.map(::item), start.coerceIn(0, tracks.lastIndex), 0)
+        player.setMediaItems(tracks.map(::item), start.coerceIn(0, tracks.lastIndex), Cues.startOf(tracks[start.coerceIn(0, tracks.lastIndex)]))
         player.prepare()
         player.play()
         publish()
@@ -344,7 +344,7 @@ object Playback {
         publish()
     }
 
-    fun jumpTo(i: Int) { if (i in queue.indices) { player.seekTo(i, 0); player.play() } }
+    fun jumpTo(i: Int) { if (i in queue.indices) { player.seekTo(i, Cues.startOf(queue[i])); player.play() } }
 
     /** The sleep timer ran out: pause, and put the volume back for next time. */
     fun pauseForTimer() { main.post { player.pause(); Dvc.applyNow() } }
@@ -360,13 +360,13 @@ object Playback {
         .setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(TakeoverAwareDataSourceFactory(context), extractors))
         .setAudioAttributes(musicAttrs, false).setWakeMode(C.WAKE_MODE_LOCAL).build()
 
-    fun next() { if (Takeover.active) { Takeover.control("next"); return }; if (player.hasNextMediaItem() && !Crossfade.skip(player, appContext) { player.seekToNextMediaItem() }) player.seekToNextMediaItem() }
+    fun next() { if (Takeover.active) { Takeover.control("next"); return }; if (player.hasNextMediaItem()) Crossfade.go(player, appContext, true) }
 
     /** The songs before and after this one, in the order they will play. */
     fun beside(): List<Track> = if (Takeover.active) emptyList() else listOf(player.nextMediaItemIndex, player.previousMediaItemIndex).mapNotNull { state.value.queue.getOrNull(it) }
 
     /** Back to the start of the track, or to the previous track in the first 3 seconds. */
-    fun previous() { if (Takeover.active) { Takeover.control("previous"); return }; if (player.currentPosition > 3000 || !player.hasPreviousMediaItem()) player.seekTo(0) else if (!Crossfade.skip(player, appContext) { player.seekToPreviousMediaItem() }) player.seekToPreviousMediaItem() }
+    fun previous() { if (Takeover.active) { Takeover.control("previous"); return }; val from = Cues.startOf(current()); if (player.currentPosition > from + 3000 || !player.hasPreviousMediaItem()) player.seekTo(from) else Crossfade.go(player, appContext, false) }
 
     /** [byHand]: somebody wants to hear this place; not while the words are being timed. */
     fun seekTo(ms: Long, byHand: Boolean = true) { if (byHand && !Takeover.active) Replays.moved(current(), player.currentPosition / 1000.0, ms / 1000.0); if (Takeover.active) { Takeover.seek(ms); main.postDelayed({ publish() }, 150); return }; player.seekTo(ms) }
@@ -587,7 +587,8 @@ object Playback {
         // Volume Boost on Android's mixer needs the sound engine in the chain: add it when Boost starts.
         val am = appContext.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
         Dvc.mediaMax = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
-        Dvc.mediaAtMax = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) >= Dvc.mediaMax
+        val mediaNow = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC); Dvc.checkFine(mediaNow)
+        Dvc.mediaAtMax = mediaNow >= Dvc.mediaMax
         // Media volume lowered (keys, slider): Boost off, so it does not come back by surprise at the top.
         if (!Dvc.mediaAtMax && AppState.settings.value.phoneBoost > 0) Dvc.setPhoneBoost(0)
         if (Dvc.mixerBoostDb() > 0 && !SoundEngine.mixerActive && player.mediaItemCount > 0 && player.playbackState == Player.STATE_READY &&

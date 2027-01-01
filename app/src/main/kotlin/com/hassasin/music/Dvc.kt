@@ -73,11 +73,27 @@ object Dvc {
     /** 0..120: the volume as a percentage (above 100 = Boost). */
     fun percent(step: Int = step()): Int = step * 100 / STEPS
 
-    /** Linear gain the player applies (1 when DVC is off). */
-    fun gain(): Float = if (!on()) 1f else 10.0.pow(db() / 20.0).toFloat()
+    /**
+     * The knob's precise turning goes in between two steps: the step above, and this many dB (0 or less) taken off it by
+     * the app. [fineAt] is the step of Android's volume it belongs to; the volume moved any other way ends it.
+     */
+    @Volatile var fine = 0.0; private set
+    @Volatile private var fineAt = -1
+    @Volatile private var fineSet = 0L
+    fun setFine(db: Double, at: Int) { fine = db.coerceIn(-60.0, 0.0); fineAt = at; fineSet = System.currentTimeMillis(); if (Playback.isReady()) Playback.main { Crossfade.apply(Playback.player) } }
+    fun keepFine() { if (AppState.settings.value.let { it.volumeFine != fine || it.volumeFineAt != fineAt }) AppState.update { it.copy(volumeFine = fine, volumeFineAt = fineAt) } }
+    /** Called with Android's step now and then: keys or the phone's slider moved it, or the app has just started. */
+    fun checkFine(step: Int) {
+        if (fineAt < 0) AppState.settings.value.let { s -> if (s.volumeFine < 0 && (on() || s.volumeFineAt == step)) setFine(s.volumeFine, s.volumeFineAt); fineAt = maxOf(0, s.volumeFineAt) }
+        if (!on() && !DacVolume.on() && fine < 0 && step != fineAt && System.currentTimeMillis() - fineSet > 900) { setFine(0.0, step); keepFine() }
+    }
 
-    fun setStep(s: Int) {
+    /** Linear gain the player applies (1 when DVC is off and the volume is on a step). */
+    fun gain(): Float = if (DacVolume.on()) 1f else 10.0.pow(((if (on()) db() else 0.0) + fine) / 20.0).toFloat()
+
+    fun setStep(s: Int, fineDb: Double = 0.0) {
         val v = s.coerceIn(0, top())
+        if (fineDb != fine) setFine(fineDb, v)
         if (v == step()) return
         AppState.update { it.copy(dvcStep = v) }
         applyNow()
@@ -91,6 +107,7 @@ object Dvc {
 
     /** Turning DVC on: Android's media volume goes to its maximum and the app volume starts at a safe level. */
     fun enable(context: Context, on: Boolean) {
+        setFine(0.0, 0); keepFine()
         if (on) {
             val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
             runCatching { am.setStreamVolume(AudioManager.STREAM_MUSIC, am.getStreamMaxVolume(AudioManager.STREAM_MUSIC), 0) }
@@ -102,6 +119,6 @@ object Dvc {
     fun label(): String = when {
         step() <= 0 -> "Muted"
         boostDb() > 0 -> "Boost +%.0f dB".format(boostDb())
-        else -> "%.0f dB".format(db())
+        else -> (if (fine < 0) "%.1f dB" else "%.0f dB").format(db() + fine)
     }
 }

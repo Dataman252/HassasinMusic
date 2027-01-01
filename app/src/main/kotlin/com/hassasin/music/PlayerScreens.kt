@@ -1,5 +1,6 @@
 package com.hassasin.music
 
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.ui.graphics.drawscope.clipPath
 
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -120,9 +121,12 @@ fun PlayerScreen(nav: Nav) {
                     val pageAlbum = albumOf(song)
                     val bmp = if (isCurrent) art else rememberArtBitmap(pageAlbum, 700)
                     CoverSwipe.Register(song, bmp)
+                    val round = if (Look.soft) 0.86f else 1f
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Box(if (isCurrent) Modifier.size(side * round).coverPlace("player", if (Look.soft) side * 0.43f else 26.dp, bmp) else Modifier, contentAlignment = Alignment.Center) { Box(Modifier.requiredSize(side), contentAlignment = Alignment.Center) {
                         if (Look.soft) SoftDisc(bmp, side, st.playing && isCurrent, song) { nav.go(Route.FixArt(pageAlbum?.key ?: song.albumKey)) }
                         else GlowCover(bmp, glow, side, song) { nav.go(Route.FixArt(pageAlbum?.key ?: song.albumKey)) }
+                        } }
                     }
                 }
             }
@@ -250,7 +254,10 @@ private fun EmptyPlayer(nav: Nav) {
 private fun SongName(nav: Nav, t: Track, album: Album?, rating: Int, st: PlayState, settings: AppSettings, flow: Boolean) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            GlassCircle(I.Down, "Library") { nav.toLibrary() }
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                GlassCircle(I.Down, "Library") { nav.toLibrary() }
+                if (!Takeover.isTakeover(t)) CueButton(t)
+            }
             androidx.compose.animation.AnimatedContent(
                 targetState = t,
                 modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
@@ -1141,7 +1148,7 @@ private fun FlowPlayer(nav: Nav, t: Track, st: PlayState, settings: AppSettings,
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
                 val h = maxHeight
                 Box(
-                    Modifier.fillMaxWidth().height(h)
+                    Modifier.fillMaxWidth().height(h).coverPlace("player", 0.dp, rememberArtBitmap(albumOf(t), 1000))
                         .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
                         .drawWithContent {
                             drawContent()

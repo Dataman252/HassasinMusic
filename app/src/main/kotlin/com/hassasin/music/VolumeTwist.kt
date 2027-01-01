@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -54,6 +55,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -73,6 +76,11 @@ object VolumeTwist {
     var active by mutableStateOf(false); private set
     /** The step and the number of steps, kept while twisting. */
     var cur by mutableIntStateOf(0); private set
+    /** The exact place: between two steps while turning precisely. [cur] is the step at or above it. */
+    var at by mutableFloatStateOf(0f); private set
+    /** Turned slowly: half a percent at a time. */
+    var precise by mutableStateOf(false); private set
+    private var speed = 0f; private var turnedAt = 0L
     var max by mutableIntStateOf(15); private set
     /** How far the fingers are towards the next step (−1..1), so the knob follows them smoothly. Read only while drawing. */
     var frac by mutableFloatStateOf(0f); private set
@@ -117,15 +125,36 @@ object VolumeTwist {
         }.getOrDefault(0)
     }
 
-    private fun apply(s: Int) {
+    /** How far below the step above it a place between two steps is, in dB. */
+    private fun fineDb(x: Float, s: Int): Double {
+        val under = s - x; if (under < 0.002f || s <= 0) return 0.0
+        val step = when {
+            Dvc.on() -> Dvc.DB_PER_STEP
+            s > hundred() -> Dvc.PHONE_BOOST_DB
+            Build.VERSION.SDK_INT >= 28 -> runCatching { (am().getStreamVolumeDb(AudioManager.STREAM_MUSIC, s, out) - am().getStreamVolumeDb(AudioManager.STREAM_MUSIC, s - 1, out)).toDouble() }.getOrDefault(3.0).let { if (it.isNaN() || it <= 0) 3.0 else it.coerceAtMost(20.0) }
+            else -> 3.0
+        }
+        return -under * step
+    }
+    /** What plays, as Android's volume curves know it. Looked up when a turn starts. */
+    private var out = android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+    private fun lookOut() { audioWorker.execute { runCatching { val l = am().getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.type }
+        out = listOf(android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, android.media.AudioDeviceInfo.TYPE_USB_HEADSET, android.media.AudioDeviceInfo.TYPE_USB_DEVICE, android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES, android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET).firstOrNull { it in l } ?: android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER } } }
+
+    private fun apply(x: Float) {
+        val s = up(x)
         when {
-            DacVolume.on() -> DacVolume.setStep(s)
-            Dvc.on() -> Dvc.setStep(s)
+            DacVolume.on() -> DacVolume.setExact(x)
+            Dvc.on() -> Dvc.setStep(s, fineDb(x, s))
             else -> audioWorker.execute {
                 runCatching {
+                    // Never louder on the way: the step goes up after the app has turned down, and down before it turns up.
+                    val db = fineDb(x, s); val was = am().getStreamVolume(AudioManager.STREAM_MUSIC); val media = s.coerceAtMost(am().getStreamMaxVolume(AudioManager.STREAM_MUSIC))
+                    if (media >= was && (db != 0.0 || Dvc.fine != 0.0)) { Dvc.setFine(db, media); if (media > was) Thread.sleep(25) }
                     val top = am().getStreamMaxVolume(AudioManager.STREAM_MUSIC)
                     Dvc.setPhoneBoost(if (Dvc.phoneBoostOk()) s - top else 0)
-                    am().setStreamVolume(AudioManager.STREAM_MUSIC, s.coerceAtMost(top), 0)
+                    if (media != was) am().setStreamVolume(AudioManager.STREAM_MUSIC, media, 0)
+                    if (media < was) Dvc.setFine(db, media)
                     Dvc.mediaAtMax = s >= top
                 }
             }
@@ -136,10 +165,10 @@ object VolumeTwist {
     fun detail(): String = when {
         DacVolume.on() -> "USB DAC · %.0f dB".format(AppState.settings.value.dacVolumeDb)
         cur <= 0 -> "Muted"
-        Dvc.on() && Dvc.boostDb(cur) > 0 -> "Boost +%.0f dB · limiter keeps it from clipping".format(Dvc.boostDb(cur))
-        Dvc.on() -> "step $cur / ${Dvc.STEPS} · %.0f dB".format(Dvc.db(cur))
-        cur > hundred() -> "Boost +%.0f dB · limiter keeps it from clipping".format((cur - hundred()) * Dvc.PHONE_BOOST_DB)
-        else -> "step $cur / ${minOf(max, hundred())} · Android volume"
+        Dvc.on() && Dvc.boostDb(cur) > 0 -> "Boost +%.1f dB · limiter keeps it from clipping".format((at - Dvc.STEPS) * Dvc.DB_PER_STEP)
+        Dvc.on() -> "step ${stepText()} / ${Dvc.STEPS} · %.1f dB".format(-(Dvc.STEPS - at) * Dvc.DB_PER_STEP)
+        cur > hundred() -> "Boost +%.1f dB · limiter keeps it from clipping".format((at - hundred()) * Dvc.PHONE_BOOST_DB)
+        else -> "step ${stepText()} / ${minOf(max, hundred())} · Android volume"
     }
 
     /** Above 100 with Volume Boost. */
@@ -149,8 +178,15 @@ object VolumeTwist {
         else -> (cur * 100f / max).roundToInt().coerceIn(0, 100)
     }
 
-    /** The knob's position for drawing: the step plus how far the fingers are towards the next one. */
-    fun level(): Float = ((cur + frac) / max).coerceIn(0f, 1f)
+    private fun stepText() = if (abs(at - at.roundToInt()) < 0.01f) "${at.roundToInt()}" else "%.1f".format(at)
+    /** The percentage in halves: [percent], but for places between two steps too. */
+    fun exact(): Float = at * 100f / full()
+    private fun full() = hundred().let { if (it == Int.MAX_VALUE) max else it }.coerceAtLeast(1)
+    private fun up(x: Float) = kotlin.math.ceil(x - 0.002f).toInt().coerceIn(0, max)
+    private fun move(x: Float) { at = x.coerceIn(0f, max.toFloat()); cur = up(at) }
+
+    /** The knob's position for drawing: the place plus how far the fingers are towards the next one. */
+    fun level(): Float = ((at + frac) / max).coerceIn(0f, 1f)
 
     /** The whole range in about a third of a turn: 8° a step at most (Android's 15 steps), 2.5° at least (DAC dB). */
     private fun degPerStep() = (150f / max).coerceIn(2.5f, 8f)
@@ -167,8 +203,8 @@ object VolumeTwist {
         }
         if (!active) {
             if (!allowed || !enabled() || ev.actionMasked != MotionEvent.ACTION_POINTER_DOWN || ev.pointerCount < FINGERS) return Result.PASS
-            max = readSteps(); cur = readStep().coerceIn(0, max)
-            acc = 0f; frac = 0f; atLimit = false
+            lookOut(); max = readSteps(); val s = readStep().coerceIn(0, max); move(if (DacVolume.on()) DacVolume.exact() else s + under(s))
+            acc = 0f; frac = 0f; atLimit = false; precise = false; speed = 0f; turnedAt = 0L
             remember(ev, -1)
             active = true; recognised = false
             return Result.START
@@ -186,15 +222,19 @@ object VolumeTwist {
     /** Lifting the fingers closes the knob at once. */
     private fun end() {
         active = false; shown = false; recognised = false
-        last.clear(); acc = 0f; frac = 0f
+        last.clear(); acc = 0f; frac = 0f; precise = false
+        if (!DacVolume.on()) audioWorker.execute { Dvc.keepFine() }
     }
+
+    /** Where a volume left between two steps was: this much under step [s]. */
+    private fun under(s: Int): Float { val f = Dvc.fine; if (f >= 0 || s <= 0) return 0f; val whole = -fineDb(s - 1f, s); return (f / whole).toFloat().coerceIn(-1f, 0f) }
 
     /** The Wheel look turns the same volume; [fresh] = a new turn, so the volume is read again first. */
     fun nudge(by: Int, fresh: Boolean) {
         if (fresh || max <= 0) { max = readSteps(); cur = readStep().coerceIn(0, max) }
         val to = (cur + by).coerceIn(0, max)
         if (to == cur) { if (!atLimit) Haptics.limit(); atLimit = true; return }
-        atLimit = false; cur = to; frac = 0f; apply(to)
+        atLimit = false; move(to.toFloat()); frac = 0f; apply(at)
     }
 
     private fun centre(ev: MotionEvent, skip: Int): Offset {
@@ -227,21 +267,27 @@ object VolumeTwist {
             last[id] = a
         }
         if (weight < 1f) return
-        acc += Math.toDegrees((sum / weight).toDouble()).toFloat() // screen y points down, so positive = clockwise
+        val by = Math.toDegrees((sum / weight).toDouble()).toFloat(); acc += by // screen y points down, so positive = clockwise
+        // Degrees a second, evened out over about a tenth of a second.
+        val dt = (ev.eventTime - turnedAt).coerceIn(1, 200); if (turnedAt > 0) speed += (abs(by) * 1000f / dt - speed) * (dt / 110f).coerceAtMost(1f); turnedAt = ev.eventTime
         if (!recognised) {
             if (kotlin.math.abs(acc) < RECOGNISE_DEG) return
             // Twist recognised: the knob appears and the turn so far already counts, so it answers at once.
-            recognised = true; shown = true
+            recognised = true; shown = true; precise = speed < SLOW
             Haptics.click(0.8f)
         }
+        val was = precise; precise = if (precise) speed < FAST else speed < SLOW
+        if (was != precise) { acc = 0f; frac = 0f; if (precise) Haptics.tick(0.35f) }
+        if (precise) return finely()
         val per = degPerStep()
         var moved = 0
         while (acc >= per) { acc -= per; moved++ }
         while (acc <= -per) { acc += per; moved-- }
         if (moved != 0) {
-            val target = (cur + moved).coerceIn(0, max)
-            if (target != cur) {
-                cur = target; apply(target); atLimit = false
+            // From between two steps, the first turn goes to the next whole one.
+            val target = ((if (moved > 0) kotlin.math.floor(at + 0.002f).toInt() else cur) + moved).coerceIn(0, max)
+            if (abs(target - at) > 0.002f) {
+                move(target.toFloat()); apply(at); atLimit = false
                 if (target == 0 || target == max) { Haptics.limit(); atLimit = true }
                 else Haptics.tick(0.55f + 0.45f * target / max)
             } else if (!atLimit) { Haptics.limit(); atLimit = true }
@@ -249,6 +295,23 @@ object VolumeTwist {
         if ((cur == max && acc > 0) || (cur == 0 && acc < 0)) acc = 0f // no turning past the ends
         frac = acc / per
     }
+
+    /** Slow turning: half a percent (half a dB on a DAC) for every 3 degrees. */
+    private fun finely() {
+        val one = if (DacVolume.on()) 0.5f else full() * 0.005f; val n = (acc / FINE_DEG).toInt()
+        if (n != 0) {
+            acc -= n * FINE_DEG; val to = (((at / one).roundToInt() + n) * one).coerceIn(0f, max.toFloat())
+            if (abs(to - at) > 0.0005f) {
+                val whole = up(to) != cur; move(to); apply(at); atLimit = false
+                if (at <= 0f || at >= max) { Haptics.limit(); atLimit = true } else Haptics.tick(if (whole) 0.6f else 0.28f, minGapMs = 14)
+            } else if (!atLimit) { Haptics.limit(); atLimit = true }
+        }
+        if ((at >= max && acc > 0) || (at <= 0f && acc < 0)) acc = 0f
+        frac = acc / FINE_DEG * one
+    }
+    private const val FINE_DEG = 3f
+    /** Degrees a second: slower than the first is precise, faster than the second is not any more. */
+    private const val SLOW = 38f; private const val FAST = 85f
 }
 
 private val Steel = listOf(
@@ -269,21 +332,12 @@ fun VolumeKnobLayer() {
     val boostFrom = if (hundred < VolumeTwist.max) hundred.toFloat() / VolumeTwist.max else 2f
     AnimatedVisibility(VolumeTwist.shown, enter = fadeIn(tween(90)) + scaleIn(tween(160), initialScale = 0.92f), exit = fadeOut(tween(90))) {
         Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0x8C05060C), Color(0xF205060C)), radius = 1400f))) {
-            Column(Modifier.fillMaxSize().statusBarsPadding().padding(top = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("VOLUME", style = mono(12.sp, FontWeight.Bold, C.TextMid).copy(letterSpacing = 3.sp))
-                // Recomposes only when the step changes; the knob below redraws on every finger move.
-                val pct = VolumeTwist.percent()
-                val v = VolumeTwist.cur.toFloat() / VolumeTwist.max
-                Text(
-                    "$pct",
-                    style = display(112.sp, FontWeight.Bold, C.AccentWhite).copy(
-                        shadow = androidx.compose.ui.graphics.Shadow(accent.copy(alpha = 0.18f + 0.72f * v), blurRadius = 8f + 70f * v),
-                        textAlign = TextAlign.Center,
-                    ),
-                    modifier = Modifier.semantics { contentDescription = "Volume $pct"; liveRegion = LiveRegionMode.Polite },
-                )
-                Text(VolumeTwist.detail(), style = mono(13.sp, FontWeight.Medium, C.TextHi.copy(alpha = 0.85f)))
-                Spacer(Modifier.height(26.dp))
+            Column(Modifier.fillMaxSize().statusBarsPadding().padding(top = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                VolumeNumber(VolumeTwist.exact(), VolumeTwist.detail(), accent, Modifier.fillMaxWidth().height(192.dp).zIndex(2f))
+                Box(Modifier.padding(top = 8.dp).height(26.dp).then(if (VolumeTwist.precise) Modifier.amberSelected(RoundedCornerShape(13.dp)) else Modifier.recessed(RoundedCornerShape(13.dp))).padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+                    Text(if (VolumeTwist.precise) "PRECISE · 0.5 AT A TIME" else "TURN SLOWLY FOR PRECISE", style = mono(10.sp, FontWeight.Bold, if (VolumeTwist.precise) C.AmberText else C.TextLow).copy(letterSpacing = 1.sp))
+                }
+                Spacer(Modifier.height(14.dp))
                 Knob({ VolumeTwist.level() }, accent, lit, boostFrom, Modifier.size(320.dp))
                 Spacer(Modifier.height(10.dp))
                 Row(Modifier.fillMaxWidth().padding(horizontal = 36.dp)) {

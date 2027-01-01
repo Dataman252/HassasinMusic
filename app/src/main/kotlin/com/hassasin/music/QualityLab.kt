@@ -148,14 +148,14 @@ object DeviceLab {
     private fun put(p: DeviceProfile) {
         profiles.value = profiles.value + (p.key to p)
         val m = profiles.value
-        scope.launch(Dispatchers.IO) { runCatching { Store.save("devices.json", m) } }
+        scope.launch(Dispatchers.IO) { runCatching { Store.saveLatest("devices.json") { profiles.value } } }
     }
 
     fun forget(key: String) {
         profiles.value = profiles.value - key
         if (lastApplied == key) lastApplied = null
         val m = profiles.value
-        scope.launch(Dispatchers.IO) { runCatching { Store.save("devices.json", m) } }
+        scope.launch(Dispatchers.IO) { runCatching { Store.saveLatest("devices.json") { profiles.value } } }
     }
 
     data class Current(val key: String, val kind: String, val name: String)

@@ -1,5 +1,9 @@
 package com.hassasin.music
 
+import androidx.compose.foundation.layout.offset
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.layout.onSizeChanged
 import android.Manifest
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -182,6 +186,15 @@ class MainActivity : ComponentActivity() {
         Reports.onStart(applicationContext)
         lifecycleScope.launch { Updater.check(applicationContext) }
         PhoneDirectSession.checkAvailable()
+        fullRate()
+    }
+
+    /** Many phones show apps at 60 pictures a second unless they ask for more; not while the phone saves power. */
+    private fun fullRate() {
+        val saving = (getSystemService(POWER_SERVICE) as android.os.PowerManager).isPowerSaveMode
+        @Suppress("DEPRECATION") val d = windowManager.defaultDisplay ?: return; val now = d.mode
+        val best = d.supportedModes.filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }.maxOfOrNull { it.refreshRate } ?: return
+        window.attributes = window.attributes.also { it.preferredRefreshRate = if (saving) 0f else best }
     }
 
     override fun onDestroy() {
@@ -197,6 +210,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        fullRate()
         Playback.onDacMaybeChanged()
     }
 
@@ -273,6 +287,8 @@ class MainActivity : ComponentActivity() {
                     var miniHeight by remember { mutableIntStateOf(0) }
                     val hasSong = Playback.state.collectAsState().value.current != null
                     val miniPad = with(density) { (if (hasSong) miniHeight else 0).toDp() }
+                    // The cover flies along from page to page.
+                    val came = remember { mutableStateOf(base) }; if (came.value != base) { CoverFlight.pages(came.value, base); came.value = base }
                     Box(Modifier.fillMaxSize()) {
                         AnimatedContent(
                             targetState = base,
@@ -281,16 +297,17 @@ class MainActivity : ComponentActivity() {
                                 val spring = spring<IntOffset>(dampingRatio = 0.9f, stiffness = 380f)
                                 when {
                                     // The player rises from the bottom and sinks back down.
-                                    targetState == Route.Player -> (slideInVertically(spring) { it / 3 } + fadeIn(tween(260))) togetherWith fadeOut(tween(180))
-                                    initialState == Route.Player -> fadeIn(tween(260)) togetherWith (slideOutVertically(spring) { it / 3 } + fadeOut(tween(200)))
-                                    forward -> (slideInHorizontally(spring) { it / 4 } + fadeIn(tween(240))) togetherWith (slideOutHorizontally(spring) { -it / 8 } + fadeOut(tween(160)))
-                                    else -> (slideInHorizontally(spring) { -it / 4 } + fadeIn(tween(240))) togetherWith (slideOutHorizontally(spring) { it / 8 } + fadeOut(tween(160)))
+                                    targetState == Route.Player -> (slideInVertically(spring) { it / 8 } + fadeIn(tween(240))) togetherWith (androidx.compose.animation.scaleOut(tween(280), targetScale = 0.94f) + fadeOut(tween(240)))
+                                    initialState == Route.Player -> (scaleIn(spring(0.95f, 380f), initialScale = 0.94f) + fadeIn(tween(220))) togetherWith (slideOutVertically(tween(260)) { it / 8 } + fadeOut(tween(220)))
+                                    // A new page comes all the way in over the old one, which moves back and darkens; going back is the same the other way.
+                                    forward -> (slideInHorizontally(spring) { it } togetherWith (slideOutHorizontally(spring) { -it / 4 } + fadeOut(tween(320), targetAlpha = 0.35f))).apply { targetContentZIndex = nav.stack.size.toFloat() }
+                                    else -> ((slideInHorizontally(spring) { -it / 4 } + fadeIn(tween(260), initialAlpha = 0.35f)) togetherWith slideOutHorizontally(spring) { it }).apply { targetContentZIndex = nav.stack.size.toFloat() }
                                 }
                             },
                             label = "screens",
                         ) { r ->
                             Box(
-                                Modifier.fillMaxSize().padding(bottom = if (r == Route.Player || r == Route.Dj) 0.dp else miniPad).drawWithContent {
+                                Modifier.fillMaxSize().background(C.Ground).padding(bottom = if (r == Route.Player || r == Route.Dj) 0.dp else miniPad).drawWithContent {
                                     drawContent()
                                     if (r != Route.Player && r != Route.Dj) {
                                         // Scrolled content fades out under the status bar and above the mini player.
@@ -332,8 +349,10 @@ class MainActivity : ComponentActivity() {
                             Box(Modifier.navigationBarsPadding().onSizeChanged { if (it.height > 0) miniHeight = it.height }) { MiniPlayer(nav) }
                         }
                     }
+                    CoverFlightLayer()
                     SheetHost(nav)
                     SongSheetHost(nav)
+                    CueSheetHost()
                     androidx.compose.runtime.LaunchedEffect(Unit) { Thread { DirectHd.init(applicationContext) }.start() }
                     WhatsNew(nav)
                     SelectionBar()
@@ -497,24 +516,36 @@ private fun MiniPlayer(nav: Nav) {
     if (Dj.active) { DjBar(nav); return }
     val st by Playback.state.collectAsState()
     val t = st.current ?: return
-    val shape = RoundedCornerShape(22.dp)
-    Box(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+    val shape = RoundedCornerShape(22.dp); val pull = remember { androidx.compose.animation.core.Animatable(Offset.Zero, Offset.VectorConverter) }
+    Box(Modifier.padding(horizontal = 12.dp, vertical = 6.dp).offset { IntOffset(pull.value.x.toInt(), pull.value.y.toInt()) }) {
         Row(
             Modifier.fillMaxWidth().height(68.dp)
                 .glass(shape)
                 .then(if (Look.soft) Modifier else Modifier.background(Brush.verticalGradient(listOf(Color(0x99282450), Color(0x99121224))), shape))
                 .clip(shape)
+                // Up opens the player; sideways goes to the next or previous song. The bar follows the finger a little.
+                .pointerInput(Unit) {
+                    val scope = kotlinx.coroutines.CoroutineScope(kotlin.coroutines.coroutineContext); var dx = 0f; var dy = 0f
+                    detectDragGestures(onDragStart = { dx = 0f; dy = 0f }, onDragCancel = { scope.launch { pull.animateTo(Offset.Zero) } }, onDragEnd = {
+                        val far = 56.dp.toPx()
+                        if (-dy > far * 0.7f && -dy > kotlin.math.abs(dx)) nav.go(Route.Player) else if (kotlin.math.abs(dx) > far && kotlin.math.abs(dx) > kotlin.math.abs(dy)) { Haptics.click(); if (dx < 0) Playback.next() else Playback.previous() }
+                        scope.launch { pull.animateTo(Offset.Zero, spring(0.7f, 500f)) }
+                    }) { c, d -> c.consume(); dx += d.x; dy += d.y; scope.launch { pull.snapTo(if (kotlin.math.abs(dx) > kotlin.math.abs(dy)) Offset(dx * 0.35f, 0f) else Offset(0f, (dy * 0.35f).coerceAtMost(0f))) } }
+                }
                 .clickable { nav.go(Route.Player) }
                 .padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ArtBox(albumOf(t), 48.dp, 12.dp)
+            // A new song comes in from the side it was called from; the cover is not shown twice while it flies.
+            val queue = st.index; val before = remember { mutableIntStateOf(queue) }; val next = queue >= before.intValue; SideEffect { before.intValue = queue }
+            val away = CoverFlight.now?.to == "player"
+            Box(Modifier.size(48.dp).coverPlace("mini", 12.dp)) { if (!away) AnimatedContent(t, transitionSpec = { (slideInHorizontally(tween(260)) { if (next) it / 2 else -it / 2 } + fadeIn(tween(220))) togetherWith fadeOut(tween(160)) }, contentKey = { it.id }, label = "mini cover") { ArtBox(albumOf(it), 48.dp, 12.dp) } }
             Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
+            AnimatedContent(t, Modifier.weight(1f), transitionSpec = { (slideInHorizontally(tween(260)) { if (next) it / 3 else -it / 3 } + fadeIn(tween(220))) togetherWith (slideOutHorizontally(tween(220)) { if (next) -it / 3 else it / 3 } + fadeOut(tween(140))) }, contentKey = { it.id }, label = "mini title") { t -> Column(Modifier.fillMaxWidth()) {
                 Text(t.title, style = body(14.sp, FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (st.usb) StatusDot("USB Direct · ${t.formatLabel.substringAfter(' ', t.formatLabel)}")
                 else Text(t.artist, style = body(12.sp, color = C.TextMid), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+            } }
             Box(
                 Modifier.size(48.dp).amberOrb().clip(CircleShape).clickable { Playback.toggle() }
                     .semantics { contentDescription = if (st.playing) "Pause" else "Play" },

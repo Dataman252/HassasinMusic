@@ -271,6 +271,7 @@ object I {
     const val Plug = "M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"
     const val Library = "M4 4h4v16H4zM10 4h4v16h-4zM16 5l4 1-3 14-4-1z"
     /** DJ mode: two records and the fader between them. */
+    const val Cue = "M8 4H4v16h4M16 4h4v16h-4M9.5 8.5l6 3.5-6 3.5z"
     const val Decks = "M7 4a5 5 0 1 0 0 10A5 5 0 0 0 7 4zM17 4a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM7 9h.01M17 9h.01M4 19h16M13 17v4"
     const val Disc = "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM10 8l6 4-6 4z"
     const val Settings = "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"

@@ -122,10 +122,12 @@ fun DonatePrompt() {
 fun DonateCard(onClose: () -> Unit) {
     val context = LocalContext.current
     var noApp by remember { mutableStateOf(false) }
+    // It may appear right under a finger that was on its way to something else: for a moment nothing on it can be pressed.
+    var ready by remember { mutableStateOf(false) }; LaunchedEffect(Unit) { kotlinx.coroutines.delay(1200); ready = true }
     androidx.activity.compose.BackHandler(onBack = onClose)
     BoxWithConstraints(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f))
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onClose() },
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { if (ready) onClose() },
         contentAlignment = Alignment.Center,
     ) {
         val qrHeight = (maxHeight * 0.40f).coerceAtMost(340.dp)
@@ -153,12 +155,12 @@ fun DonateCard(onClose: () -> Unit) {
             Text(if (noApp) "No UPI app on this phone: scan the code from another phone." else "Scan the code, or pay from a UPI app on this phone.", style = body(12.sp, color = C.TextLow), textAlign = TextAlign.Center)
             Box(
                 Modifier.fillMaxWidth().height(50.dp).amberOrb(RoundedCornerShape(25.dp)).clip(RoundedCornerShape(25.dp))
-                    .clickable { if (Donate.open(context)) onClose() else noApp = true }.semantics { contentDescription = "Pay with a UPI app" },
+                    .clickable { if (!ready) return@clickable; if (Donate.open(context)) onClose() else noApp = true }.semantics { contentDescription = "Pay with a UPI app" },
                 contentAlignment = Alignment.Center,
             ) { Text("Pay with UPI app", style = body(15.sp, FontWeight.Bold, C.OnAccent)) }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Chip("Not now", false) { onClose() }
-                Chip("Don't ask again", false) { Donate.quietForThisVersion(context); onClose() }
+                Chip("Not now", false) { if (ready) onClose() }
+                Chip("Don't ask again", false) { if (ready) { Donate.quietForThisVersion(context); onClose() } }
             }
         }
     }

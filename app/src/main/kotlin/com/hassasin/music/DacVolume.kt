@@ -13,6 +13,9 @@ object DacVolume {
 
     fun steps(): Int = (maxDb() - minDb()).toInt().coerceAtLeast(1)
     fun step(): Int = (AppState.settings.value.dacVolumeDb - minDb()).let { Math.round(it).toInt() }.coerceIn(0, steps())
+    /** Half dB steps, for turning precisely. */
+    fun exact(): Float = (AppState.settings.value.dacVolumeDb - minDb()).toFloat().coerceIn(0f, steps().toFloat())
+    fun setExact(x: Float) { val v = x.coerceIn(0f, steps().toFloat()); if (kotlin.math.abs(v - exact()) > 0.2f) Playback.setDacVolume(minDb() + v) }
     fun setStep(step: Int) {
         val s = step.coerceIn(0, steps())
         if (s == step()) return

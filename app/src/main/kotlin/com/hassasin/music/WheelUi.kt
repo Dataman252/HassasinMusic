@@ -376,6 +376,7 @@ private fun NowFace(st: PlayState, t: Track, ink: WInk, deep: Float, hand: Wheel
         // The cover gets all the room the words leave.
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 8.dp), contentAlignment = Alignment.Center) {
             TurningCover(st, t, minOf(maxWidth, maxHeight), ink, deep)
+            if (!take) Box(Modifier.align(Alignment.TopEnd).zIndex(20f).padding(6.dp)) { CueButton(t) }
         }
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(if (take) t.title else ArtRepo.cleanSongTitle(t.title).ifBlank { t.title }, style = body(19.sp, FontWeight.Bold, ink.hi), maxLines = 1, modifier = Modifier.basicMarquee(initialDelayMillis = 1500))

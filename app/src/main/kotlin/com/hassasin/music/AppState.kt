@@ -202,7 +202,7 @@ object AppState {
     fun init(context: Context) {
         appContext = context.applicationContext
         // People updating from before the tour existed are not shown it unasked (What's new offers it).
-        val existing = runCatching { Store.file("settings.json").takeIf { it.exists() }?.readText() }.getOrNull()
+        val existing = listOf(Store.file("settings.json"), Store.backup("settings.json")).firstNotNullOfOrNull { f -> runCatching { f.takeIf { it.exists() }?.readText()?.takeIf { it.trimEnd().endsWith("}") } }.getOrNull() }
         _settings.value = Store.load("settings.json", AppSettings()).let { if (it.output == "android") it.copy(output = "tuned") else it }
             .let { if (it.songSort == "file") it.copy(songSort = "title") else it }
             .let { if (existing != null && !existing.contains("tourDone")) it.copy(tourDone = true) else it }
@@ -212,10 +212,10 @@ object AppState {
     }
 
     fun update(change: (AppSettings) -> AppSettings) {
-        val s = change(_settings.value)
-        _settings.value = s
+        // Two changes at the same moment: neither may be lost.
+        val s = synchronized(this) { change(_settings.value).also { _settings.value = it } }
         if (s.sound != SoundState.settings) SoundState.set(s.sound)
-        scope.launch(Dispatchers.IO) { runCatching { Store.save("settings.json", s) } }
+        scope.launch(Dispatchers.IO) { runCatching { Store.saveLatest("settings.json") { _settings.value } } }
     }
 
     fun updateSound(change: (SoundSettings) -> SoundSettings) = update { it.copy(sound = change(it.sound)) }
@@ -225,7 +225,7 @@ object AppState {
         val old = m[t.id] ?: TrackStat()
         m[t.id] = old.copy(plays = old.plays + 1, lastPlayed = System.currentTimeMillis())
         _stats.value = m
-        scope.launch(Dispatchers.IO) { runCatching { Store.save("stats.json", m) } }
+        scope.launch(Dispatchers.IO) { runCatching { Store.saveLatest("stats.json") { _stats.value } } }
     }
 
     /** Adds listening time (from the play counter). */
@@ -235,14 +235,14 @@ object AppState {
         val old = m[trackId] ?: TrackStat()
         m[trackId] = old.copy(listenedSec = old.listenedSec + sec)
         _stats.value = m
-        scope.launch(Dispatchers.IO) { runCatching { Store.save("stats.json", m) } }
+        scope.launch(Dispatchers.IO) { runCatching { Store.saveLatest("stats.json") { _stats.value } } }
     }
 
     fun rate(t: Track, stars: Int) {
         val m = _stats.value.toMutableMap()
         m[t.id] = (m[t.id] ?: TrackStat()).copy(rating = stars)
         _stats.value = m
-        scope.launch(Dispatchers.IO) { runCatching { Store.save("stats.json", m) } }
+        scope.launch(Dispatchers.IO) { runCatching { Store.saveLatest("stats.json") { _stats.value } } }
     }
 
     private var artJob: Job? = null
