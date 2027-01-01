@@ -26,6 +26,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
@@ -166,6 +169,26 @@ fun softened(src: Bitmap): Bitmap {
     return Bitmap.createBitmap(px, n, n, Bitmap.Config.ARGB_8888)
 }
 
+/** What is worked out from a cover once (its light, its soft copy), away from the drawing, and remembered with the picture. */
+object Tones {
+    private val light = java.util.WeakHashMap<Bitmap, Color>(); private val soft = java.util.WeakHashMap<Bitmap, androidx.compose.ui.graphics.ImageBitmap>()
+    fun lightReady(b: Bitmap): Color? = synchronized(light) { light[b] }
+    fun softReady(b: Bitmap) = synchronized(soft) { soft[b] }
+    fun light(b: Bitmap): Color = lightReady(b) ?: glowColor(b).also { synchronized(light) { light[b] = it } }
+    fun soft(b: Bitmap) = softReady(b) ?: softened(b).asImageBitmap().also { it.prepareToDraw(); synchronized(soft) { soft[b] = it } }
+    /** Both, before the cover is wanted. */
+    suspend fun make(b: Bitmap) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { soft(b); light(b) }
+}
+
+/** The light of [art]; the last one stays until the new one is known. */
+@Composable
+fun lightOf(art: Bitmap?): Color {
+    val last = remember { arrayOf(art?.let { Tones.lightReady(it) } ?: Look.tint) }
+    val c by produceState(art?.let { Tones.lightReady(it) }, art) { value = art?.let { Tones.make(it) } }
+    val ready = art?.let { Tones.lightReady(it) } ?: c ?: last[0]
+    last[0] = ready; return ready
+}
+
 /** The whole screen behind the player: the cover itself, blurred and dimmed, plus its glow. */
 @Composable
 fun BoxScope.ImmersiveBackground(art: Bitmap?, glow: () -> Color) {
@@ -176,8 +199,19 @@ fun BoxScope.ImmersiveBackground(art: Bitmap?, glow: () -> Color) {
     }
     // The cover softened once into a tiny image and stretched: looks like a heavy blur, but costs
     // nothing per frame (a live 60 dp blur over the whole screen made screen changes stutter).
-    val soft = remember(art) { art?.let { softened(it).asImageBitmap() } }
-    if (soft != null) Image(soft, null, contentScale = ContentScale.Crop, filterQuality = androidx.compose.ui.graphics.FilterQuality.High, modifier = Modifier.matchParentSize().alpha(0.55f))
+    // A new song's picture comes up over the old one.
+    var under by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    var soft by remember { mutableStateOf(art?.let { Tones.softReady(it) }) }
+    val up = remember { androidx.compose.animation.core.Animatable(1f) }
+    LaunchedEffect(art) {
+        val n = art?.let { Tones.make(it); Tones.softReady(it) }
+        if (n !== soft) { up.snapTo(0f); under = soft; soft = n; up.animateTo(1f, androidx.compose.animation.core.tween(500)) }
+        under = null; if (up.value != 1f) up.snapTo(1f)
+    }
+    Box(Modifier.matchParentSize().alpha(0.55f)) {
+        under?.let { Image(it, null, contentScale = ContentScale.Crop, filterQuality = androidx.compose.ui.graphics.FilterQuality.High, modifier = Modifier.matchParentSize().graphicsLayer { if (soft == null) alpha = 1f - up.value }) }
+        soft?.let { Image(it, null, contentScale = ContentScale.Crop, filterQuality = androidx.compose.ui.graphics.FilterQuality.High, modifier = Modifier.matchParentSize().graphicsLayer { alpha = up.value }) }
+    }
     Box(
         Modifier.matchParentSize().drawWithContent {
             drawRect(Brush.radialGradient(listOf(glow().copy(alpha = 0.45f), Color.Transparent), center = Offset(size.width / 2, size.height * 0.45f), radius = size.width * 1.1f))

@@ -207,6 +207,7 @@ object AppState {
             .let { if (it.songSort == "file") it.copy(songSort = "title") else it }
             .let { if (existing != null && !existing.contains("tourDone")) it.copy(tourDone = true) else it }
             .let { if (existing != null && !existing.contains("flowDefault")) it.copy(theme = "flow", flowDefault = true) else it }
+            .let { if (existing != null && !existing.contains("turnDefault")) it.copy(coverAnim = if (it.coverAnim == "slide") "turn" else it.coverAnim, turnDefault = true) else it }
         SoundState.set(_settings.value.sound)
         _stats.value = Store.load<Map<Long, TrackStat>>("stats.json", emptyMap())
     }

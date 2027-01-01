@@ -373,21 +373,21 @@ private fun FixArtList(nav: Nav, lib: LibraryData) {
 /** One settings page and what it holds, for the section list and the search. */
 private data class SettingsSection(val key: String, val title: String, val about: String, val icon: String, val words: List<String>, val group: String, val go: Route? = null)
 
-/** Settings in 4 groups, each setting in one place only. */
+/** Settings in 6 groups, each setting in one place only. */
 private val SECTIONS = listOf(
     SettingsSection("audio", "Sound quality", "Output, Hi-Res Direct, test my setup", I.HiRes, listOf("Sound quality", "Audiophile", "Output", "Hi-Res Direct", "USB DAC", "Bit-perfect", "Purity", "Pure mode", "Test my setup", "Best sound setup", "DAC test", "Direct Volume Control", "DVC", "Volume", "App resampler", "Resampling", "Upsampling", "Rates", "Resampler filter", "Minimum phase", "Dither", "Bit depth", "Headroom", "Limiter", "DSD", "Output chain", "Battery", "Test tones", "Left and right", "Polarity", "Frequency sweep", "Noise floor", "Dolby", "Dolby Atmos", "DTS", "Spatial audio", "Phone sound effects", "Mixer"), "SOUND"),
     SettingsSection("fx", "Equalizer & effects", "EQ, bass, earphones, HRTF, effects", I.Eq, listOf("Equalizer", "EQ", "Bass", "Tone", "Tuning", "Effects", "Earphones", "AutoEQ", "Earphone correction", "HRTF", "Crossfeed", "Speakers in headphones", "3D sound", "Convolver"), "SOUND", Route.Sound(0)),
-    SettingsSection("playback", "Playback", "Gapless, crossfade, ReplayGain, volume twist", I.Play, listOf("Crossfade", "Gapless", "ReplayGain", "Loudness", "Two-finger volume", "Volume twist", "Volume knob", "Resume with headphones"), "SOUND"),
-    SettingsSection("dj", "DJ mode", "Two decks, and Automix that mixes by itself", I.Decks, listOf("DJ", "DJ mode", "Automix", "Auto mix", "Mix songs", "Decks", "Crossfader", "BPM", "Beat sync", "Key lock", "Scratch", "Loops", "Hot cues", "Party", "NAUX"), "SOUND"),
-    SettingsSection("mixer", "Volume mixer", "Every phone volume and each playing app's level", I.Volume, listOf("Volume mixer", "Volumes", "Alarm volume", "Ringtone volume", "Notification volume", "Call volume", "System sounds", "Dial tones", "Accessibility volume", "Assistant volume", "Ring mode", "Vibrate", "Silent", "App volume", "Per-app volume"), "SOUND"),
-    SettingsSection("takeover", "Takeover", "Play other apps through Hassasin: how they are silenced", I.Takeover, listOf("Takeover", "Per-app volume", "App-specific volume", "Volume helper", "Silence the other app", "Alarm channel", "Ringtone channel", "Assistant channel", "Test the methods", "Put other apps' volume back"), "SOUND"),
-    SettingsSection("look", "Look", "Theme, visualizer, seek bar", I.Image, listOf("Look", "Glow", "Soft", "Flow", "Theme", "Visualizer", "Seek bar"), "FEEL & LOOK"),
-    SettingsSection("cover", "Album cover", "3D tilt, layers, song change, fix pictures", I.Layers, listOf("Album cover", "Cover on song change", "Cover animation", "Cover sharpness", "3D tilt", "Parallax", "Depth", "Tilt", "Layers that move", "3D layers", "Subject", "Text layer", "Album pictures", "Fix covers", "Missing covers"), "FEEL & LOOK"),
-    SettingsSection("haptics", "Haptics", "Touch strength, beat vibration, bass rumble", I.Vibrate, listOf("Haptics", "Touch strength", "Haptic strength", "Haptic feel", "Vibration", "Vibration intensity", "Beat vibration", "Bass vibration", "Beat sync", "Bass you can feel", "Rumble"), "FEEL & LOOK"),
-    SettingsSection("library", "Library", "Folders, tabs, shortest song, refresh", I.Folder, listOf("Library tabs", "Arrange tabs", "Tab order", "Music folders", "Hidden folders", "Shortest song", "Voice notes", "Read the library again", "Refresh", "Playlists"), "LIBRARY"),
-    SettingsSection("lyrics", "Lyrics & online", "Lyrics and art online, Hinglish, Wi-Fi only", I.Lyrics, listOf("Lyrics online", "Hinglish", "Album art online", "Covers from Apple", "Wi-Fi only", "Online"), "LIBRARY"),
-    SettingsSection("lock", "Lock screen & notification", "Lock player, buttons, widget", I.Phone, listOf("Lock screen player", "Notification player", "Second line", "Live lyrics", "Notification buttons", "Widget"), "LIBRARY"),
-    SettingsSection("about", "Help & about", "Tour, what's new & credits, updates", I.Star, listOf("Take the tour", "Updates", "What's new", "Changelog", "Help improve", "Diagnostics", "Report", "Share the app", "Support the developer", "Credits"), "APP"),
+    SettingsSection("playback", "Playback", "Crossfade, gapless, ReplayGain, headphones", I.Play, listOf("Crossfade", "Gapless", "ReplayGain", "Loudness", "Resume with headphones", "Auto crossfade", "Keep albums gapless", "Pre-amp", "Start and end points", "Speed", "Pitch", "Sleep timer"), "PLAYING"),
+    SettingsSection("dj", "DJ mode", "Two decks, and Automix that mixes by itself", I.Decks, listOf("DJ", "DJ mode", "Automix", "Auto mix", "Mix songs", "Decks", "Crossfader", "BPM", "Beat sync", "Key lock", "Scratch", "Loops", "Hot cues", "Party", "NAUX"), "PLAYING"),
+    SettingsSection("mixer", "Volume", "Two-finger twist, phone and app volumes", I.Volume, listOf("Two-finger volume", "Volume twist", "Volume knob", "Volume mixer", "Volumes", "Alarm volume", "Ringtone volume", "Notification volume", "Call volume", "System sounds", "Dial tones", "Accessibility volume", "Assistant volume", "Ring mode", "Vibrate", "Silent", "App volume", "Per-app volume"), "VOLUME & OTHER APPS"),
+    SettingsSection("takeover", "Takeover", "Play other apps through Hassasin", I.Takeover, listOf("Takeover", "Per-app volume", "App-specific volume", "Volume helper", "Silence the other app", "Alarm channel", "Ringtone channel", "Assistant channel", "Test the methods", "Put other apps' volume back"), "VOLUME & OTHER APPS"),
+    SettingsSection("look", "Look", "Theme, accent colour, visualizer, seek bar", I.Image, listOf("Look", "Glow", "Soft", "Flow", "Wheel", "Theme", "Accent", "Accent colour", "Purple", "Metal", "Make a metal", "Wheel speed", "Click sound", "Visualizer", "Seek bar", "Waveform"), "LOOK & FEEL"),
+    SettingsSection("cover", "Album cover", "3D tilt, layers, song change, sharpness", I.Layers, listOf("Album cover", "Cover on song change", "Cover animation", "3D turn", "Page turn", "Cover sharpness", "3D tilt", "Parallax", "Depth", "Tilt", "Layers that move", "3D layers", "Subject", "Text layer"), "LOOK & FEEL"),
+    SettingsSection("lock", "Lock screen & notification", "Lock player, buttons, widget", I.Phone, listOf("Lock screen player", "Notification player", "Second line", "Live lyrics", "Notification buttons", "Widget"), "LOOK & FEEL"),
+    SettingsSection("haptics", "Haptics", "Touch strength, beat vibration, bass rumble", I.Vibrate, listOf("Haptics", "Touch strength", "Haptic strength", "Haptic feel", "Vibration", "Vibration intensity", "Beat vibration", "Bass vibration", "Beat sync", "Bass you can feel", "Rumble"), "LOOK & FEEL"),
+    SettingsSection("library", "Library", "Tabs, sizes, folders, shortest song, refresh", I.Folder, listOf("Library tabs", "Arrange tabs", "Tab order", "Library sizes", "Bigger rows", "Music folders", "Hidden folders", "Shortest song", "Voice notes", "Read the library again", "Refresh", "Playlists"), "LIBRARY"),
+    SettingsSection("lyrics", "Lyrics & covers", "Find them online, fix covers, Hinglish", I.Lyrics, listOf("Lyrics online", "Hinglish", "Album pictures", "Fix covers", "Missing covers", "Wrong cover", "Album art online", "Covers from Apple", "Wi-Fi only", "Online"), "LIBRARY"),
+    SettingsSection("about", "Help & about", "Updates, what's new, tour, support", I.Star, listOf("Take the tour", "Updates", "Older versions", "Go back to a version", "What's new", "Changelog", "Help improve", "Diagnostics", "Report", "Share the app", "Support the developer", "Credits"), "APP"),
 )
 
 @Composable
@@ -404,12 +404,12 @@ fun SettingsScreen(nav: Nav) {
                         if (query.isEmpty()) Text("Search settings", style = body(14.sp, color = C.TextMid))
                         androidx.compose.foundation.text.BasicTextField(query, { query = it }, singleLine = true, textStyle = body(14.sp), cursorBrush = SolidColor(C.Amber), modifier = Modifier.fillMaxWidth())
                     }
-                    if (query.isNotEmpty()) Text("Clear", style = body(13.sp, FontWeight.Bold, C.Amber), modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { query = "" }.padding(6.dp))
+                    if (query.isNotEmpty()) Text("Clear", style = body(13.sp, FontWeight.Bold, C.AmberText), modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { query = "" }.padding(6.dp))
                 }
             }
             if (query.isBlank()) {
                 SECTIONS.groupBy { it.group }.forEach { (group, secs) ->
-                    item { Text(group, style = mono(11.sp, FontWeight.Bold, C.TextMid), modifier = Modifier.padding(start = 4.dp, top = 8.dp)) }
+                    item { Text(group, style = mono(11.sp, FontWeight.Bold, C.TextHi.copy(alpha = 0.78f)), modifier = Modifier.padding(start = 4.dp, top = 8.dp)) }
                     secs.forEach { sec ->
                         item {
                             // Sound quality stands out: the place for the best sound, lit in the accent.
@@ -516,10 +516,9 @@ fun SettingsPageScreen(nav: Nav, key: String) {
                             Text("A layer that is off stays flat on the picture. Turn Text off if a cover's lettering splits oddly.", style = body(11.sp, color = C.TextLow))
                         }
                     }
-                    item { ChoiceRow("Cover on song change", listOf("slide" to "Slide", "fade" to "Fade", "zoom" to "Zoom", "flip" to "Page turn", "mask" to "Circle reveal", "wipe" to "Straight reveal"), s.coverAnim) { k -> AppState.update { it.copy(coverAnim = k) } } }
+                    item { ChoiceRow("Cover on song change", listOf("turn" to "3D turn", "slide" to "Slide", "fade" to "Fade", "zoom" to "Zoom", "flip" to "Page turn", "mask" to "Circle reveal", "wipe" to "Straight reveal"), s.coverAnim) { k -> AppState.update { it.copy(coverAnim = k) } } }
                     item { Column(Modifier.fillMaxWidth().raised().padding(14.dp)) { CoverSharpness(s.artSharpness) } }
-                    item { SettingRow("Album pictures", "See and fix covers that are missing or wrong", onClick = { nav.go(Route.FixArt()) }) { RoundButton(I.Image, "Album pictures", { nav.go(Route.FixArt()) }, 40.dp) } }
-                    item { Text("Cut a cover into your own 3D layers: hold the cover on the player and drop it on 3D layers.", style = body(12.sp, color = C.TextLow), modifier = Modifier.padding(horizontal = 4.dp)) }
+                    item { Text("Cut a cover into your own 3D layers: hold the cover on the player and drop it on 3D layers.", style = body(12.sp, color = C.TextMid), modifier = Modifier.padding(horizontal = 4.dp)) }
                 }
                 "haptics" -> {
                     item { Text("WHEN YOU TOUCH", style = eyebrow(), modifier = Modifier.padding(start = 4.dp, top = 4.dp)) }
@@ -616,19 +615,22 @@ fun SettingsPageScreen(nav: Nav, key: String) {
                             Text("Plays songs (or whole albums) at the same loudness, from the ReplayGain values in their tags. Only turns down, never past a song's peak.", style = body(12.sp, color = C.TextMid))
                         }
                     }
-                    item { SettingRow("Two-finger volume twist", "On the player, put two fingers down and twist: clockwise is louder. A steel knob shows the exact volume", onClick = { val v = !(s.fiveFingerVolume); AppState.update { it.copy(fiveFingerVolume = v) } }) { Toggle(s.fiveFingerVolume, "Two-finger volume twist") { v -> AppState.update { it.copy(fiveFingerVolume = v) } } } }
                     item { SettingRow("Resume with headphones", "Start again when headphones or Bluetooth reconnect within 30 minutes of being unplugged", onClick = { val v = !(s.autoResume); AppState.update { it.copy(autoResume = v) } }) { Toggle(s.autoResume, "Resume with headphones") { v -> AppState.update { it.copy(autoResume = v) } } } }
-                    item { Text("Speed, pitch and the sleep timer are in the player's ⋯ menu.", style = body(12.sp, color = C.TextLow), modifier = Modifier.padding(horizontal = 4.dp)) }
+                    item { Text("Speed, pitch and the sleep timer are in the player's ⋯ menu. A song's own start and end are on the player too.", style = body(12.sp, color = C.TextMid), modifier = Modifier.padding(horizontal = 4.dp)) }
                 }
                 "audio" -> audiophileItems(nav, s, ctx)
                 "takeover" -> takeoverItems(s, ctx)
-                "mixer" -> mixerItems(ctx)
+                "mixer" -> mixerItems(s, ctx)
                 "dj" -> djItems(nav, s)
                 "lyrics" -> {
+                    item { Text("LYRICS", style = eyebrow(), modifier = Modifier.padding(start = 4.dp, top = 4.dp)) }
                     item { SettingRow("Find lyrics online", "From LRCLIB, when the file has none", onClick = { val on = !(s.autoLyrics); AppState.update { it.copy(autoLyrics = on) } }) { Toggle(s.autoLyrics, "Find lyrics online") { on -> AppState.update { it.copy(autoLyrics = on) } } } }
                     item { SettingRow("Hinglish", "Show lyrics in Indian scripts and Urdu in Roman letters", onClick = { val on = !(s.lyricsHinglish); AppState.update { it.copy(lyricsHinglish = on) } }) { Toggle(s.lyricsHinglish, "Hinglish") { on -> AppState.update { it.copy(lyricsHinglish = on) } } } }
+                    item { Text("COVERS", style = eyebrow(), modifier = Modifier.padding(start = 4.dp, top = 8.dp)) }
+                    item { SettingRow("Album pictures", "See and fix covers that are missing or wrong", onClick = { nav.go(Route.FixArt()) }) { RoundButton(I.Image, "Album pictures", { nav.go(Route.FixArt()) }, 40.dp) } }
                     item { SettingRow("Find album art online", "Missing pictures from MusicBrainz, sure matches only", onClick = { val on = !(s.autoArt); AppState.update { it.copy(autoArt = on) }; if (on) AppState.findMissingArt() }) { Toggle(s.autoArt, "Find album art online") { on -> AppState.update { it.copy(autoArt = on) }; if (on) AppState.findMissingArt() } } }
                     item { SettingRow("Covers from Apple's catalogue", "Best for Indian releases. Apple's terms allow its artwork for promoting its store; fine for personal use", onClick = { val on = !(s.artFromApple); AppState.update { it.copy(artFromApple = on) } }) { Toggle(s.artFromApple, "Covers from Apple's catalogue") { on -> AppState.update { it.copy(artFromApple = on) } } } }
+                    item { Text("BOTH", style = eyebrow(), modifier = Modifier.padding(start = 4.dp, top = 8.dp)) }
                     item { SettingRow("Online on Wi-Fi only", "No art or lyrics look-ups on mobile data", onClick = { val on = !(s.onlineOnWifiOnly); AppState.update { it.copy(onlineOnWifiOnly = on) } }) { Toggle(s.onlineOnWifiOnly, "Online on Wi-Fi only") { on -> AppState.update { it.copy(onlineOnWifiOnly = on) } } } }
                 }
                 "library" -> {
@@ -680,11 +682,11 @@ fun SettingsPageScreen(nav: Nav, key: String) {
                 }
                 else -> {
                     item { UpdateRow() }
-                    item { HelpImproveRow() }
+                    item { SettingRow("What's new & credits", "Hassasin Music ${BuildConfig.VERSION_NAME} · changes in every version, who and what made it", onClick = { nav.go(Route.Credits) }) { RoundButton(I.Star, "What's new & credits", { nav.go(Route.Credits) }, 40.dp) } }
                     item { SettingRow("Take the tour", "A 30-second walk around the player", onClick = { nav.tab(Route.Player); Tour.start() }) { RoundButton(I.Play, "Take the tour", { nav.tab(Route.Player); Tour.start() }, 40.dp) } }
                     item { SettingRow("Share the app", "Send friends the download link", onClick = { ShareApp.share(ctx) }) { RoundButton(I.Share, "Share the app", { ShareApp.share(ctx) }, 40.dp) } }
                     item { SettingRow("Support the developer", "A coffee by UPI keeps new versions coming", onClick = { Donate.showing = true }) { RoundButton(I.Star, "Support the developer", { Donate.showing = true }, 40.dp) } }
-                    item { SettingRow("What's new & credits", "Hassasin Music ${BuildConfig.VERSION_NAME} · changes in every version, who and what made it", onClick = { nav.go(Route.Credits) }) { RoundButton(I.Star, "What's new & credits", { nav.go(Route.Credits) }, 40.dp) } }
+                    item { HelpImproveRow() }
                 }
             }
         }

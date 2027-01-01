@@ -33,6 +33,9 @@ object Tilt {
     var x by mutableFloatStateOf(0f); private set
     var y by mutableFloatStateOf(0f); private set
 
+    /** How much of the tilt the covers show: none while one flies in, then it comes back softly. */
+    var live by mutableFloatStateOf(1f)
+
     /** off, whole (the cover tilts as one piece) or layers (the cover split into depths). */
     fun mode(): String = AppState.settings.value.tilt3d
     fun on(): Boolean = mode() != "off" && !reducedMotion
@@ -51,6 +54,8 @@ object Tilt {
 
     private val listener = object : SensorEventListener {
         override fun onSensorChanged(e: SensorEvent) {
+            // Still while the pages move: then they can be drawn as finished pictures.
+            if (Pages.moving) return
             SensorManager.getRotationMatrixFromVector(rot, e.values)
             SensorManager.getOrientation(rot, ori)
             val pitch = Math.toDegrees(ori[1].toDouble()).toFloat()
@@ -120,7 +125,7 @@ fun Modifier.depth(depthDp: Float, overscan: Float = 1f, counterRotate: (() -> F
     val mode = AppState.settings.collectAsState().value.tilt3d
     if (mode == "off") this
     else graphicsLayer {
-        var dx = Tilt.x * depthDp.dp.toPx(); var dy = Tilt.y * depthDp.dp.toPx()
+        var dx = Tilt.x * Tilt.live * depthDp.dp.toPx(); var dy = Tilt.y * Tilt.live * depthDp.dp.toPx()
         counterRotate?.let { r ->
             val a = Math.toRadians(-r().toDouble())
             val c = cos(a).toFloat(); val s = sin(a).toFloat()
@@ -137,7 +142,7 @@ fun Modifier.tilt3d(maxDeg: Float = 5f): Modifier = composed {
     val mode = AppState.settings.collectAsState().value.tilt3d
     if (mode == "off") this
     else graphicsLayer {
-        rotationY = Tilt.x * maxDeg; rotationX = -Tilt.y * maxDeg
+        rotationY = Tilt.x * Tilt.live * maxDeg; rotationX = -Tilt.y * Tilt.live * maxDeg
         cameraDistance = 14f * density
     }
 }

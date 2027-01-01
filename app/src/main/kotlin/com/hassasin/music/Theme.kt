@@ -113,7 +113,7 @@ fun display(size: TextUnit = 22.sp, weight: FontWeight = FontWeight.Bold, color:
 fun mono(size: TextUnit = 11.sp, weight: FontWeight = FontWeight.Medium, color: Color = C.TextMid) =
     TextStyle(fontFamily = F.Mono, fontSize = size, fontWeight = weight, color = color)
 
-fun eyebrow(color: Color = C.TextMid) = TextStyle(fontFamily = F.Body, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = color, letterSpacing = 1.5.sp)
+fun eyebrow(color: Color = if (Look.flow) C.TextHi.copy(alpha = 0.78f) else C.TextMid) = TextStyle(fontFamily = F.Body, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = color, letterSpacing = 1.5.sp)
 
 // ---- depth ----
 
@@ -200,6 +200,9 @@ fun Modifier.amberSelected(shape: Shape = RoundedCornerShape(12.dp)): Modifier =
         .background(Brush.verticalGradient(listOf(Accent.now.selTop, Accent.now.selBottom)), shape)
         .border(1.dp, C.Amber.copy(alpha = 0.6f), shape)
 
+/** A plain ground that reaches past the page's edges: a page that stands a little smaller for a moment shows no frame. */
+internal fun Modifier.groundAround(c: Color, below: Boolean = true): Modifier = drawWithContent { val o = size.width * 0.15f; drawRect(c, Offset(-o, -o), Size(size.width + 2 * o, size.height + (if (below) 2 else 1) * o)); drawContent() }
+
 /** Full-screen background: coloured light behind the content (Glow) or a calm matte surface (Soft). */
 @Composable
 fun Backdrop(tint: Color, accent: Color = C.Amber, content: @Composable BoxScope.() -> Unit) {
@@ -207,16 +210,17 @@ fun Backdrop(tint: Color, accent: Color = C.Amber, content: @Composable BoxScope
     Box(
         Modifier
             .fillMaxSize()
-            .background(C.Ground)
+            .groundAround(C.Ground, below = false)
             .drawWithContent {
                 if (Look.flow) {
-                    val c = Look.tint
-                    drawRect(Brush.verticalGradient(listOf(lerpColor(c, Color.Black, 0.35f), lerpColor(c, Color.Black, 0.62f), lerpColor(c, Color.Black, 0.82f))))
+                    val c = Look.tint; val o = size.width * 0.15f
+                    drawRect(Brush.verticalGradient(listOf(lerpColor(c, Color.Black, 0.35f), lerpColor(c, Color.Black, 0.62f), lerpColor(c, Color.Black, 0.82f)), startY = 0f, endY = size.height), Offset(-o, -o), Size(size.width + 2 * o, size.height + o))
                 } else if (!soft) {
                     drawRect(Brush.radialGradient(listOf(tint.copy(alpha = 0.55f), tint.copy(alpha = 0.12f), Color.Transparent), center = Offset(size.width * 0.5f, size.height * 0.2f), radius = size.width * 1.0f))
                     drawRect(Brush.radialGradient(listOf(accent.copy(alpha = 0.16f), Color.Transparent), center = Offset(size.width * 0.95f, size.height * 0.55f), radius = size.width * 0.6f))
                 } else {
-                    drawRect(Brush.verticalGradient(listOf(Color(0xFF2B2D32), Color(0xFF222428))))
+                    val o = size.width * 0.15f
+                    drawRect(Brush.verticalGradient(listOf(Color(0xFF2B2D32), Color(0xFF222428)), startY = 0f, endY = size.height), Offset(-o, -o), Size(size.width + 2 * o, size.height + o))
                 }
                 drawContent()
             },

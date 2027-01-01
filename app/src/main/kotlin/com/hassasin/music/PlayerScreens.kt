@@ -96,7 +96,7 @@ fun PlayerScreen(nav: Nav) {
     val libArt = rememberArtBitmap(album)
     val takeoverArt by Takeover.art.collectAsState()
     val art = if (Takeover.isTakeover(t)) takeoverArt else libArt
-    val glowTarget = remember(art) { art?.let { glowColor(it) } ?: Look.tint }
+    val glowTarget = lightOf(art)
     val glowAnim = animateColorAsState(glowTarget, tween(700), label = "glow")
     // While a cover is swiped (or glides to the next song) the colour moves with it, frame by frame.
     val glow = remember(glowAnim) { { CoverSwipe.colorAt() ?: glowAnim.value } }
@@ -119,7 +119,8 @@ fun PlayerScreen(nav: Nav) {
                 // Swipe the cover sideways to move to the next or previous song.
                 CoverPager(st) { song, isCurrent ->
                     val pageAlbum = albumOf(song)
-                    val bmp = if (isCurrent) art else rememberArtBitmap(pageAlbum, 700)
+                    // The same picture before and after the song change: a sharper copy must not swap in when the cover has come to rest.
+                    val own = rememberArtBitmap(pageAlbum); val bmp = if (Takeover.isTakeover(song)) takeoverArt else own
                     CoverSwipe.Register(song, bmp)
                     val round = if (Look.soft) 0.86f else 1f
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -139,7 +140,7 @@ fun PlayerScreen(nav: Nav) {
                 val peaks = if (Takeover.isTakeover(t)) livePeaks else filePeaks
             SeekZone(
                 settings.seekStyle, peaks, if (st.durationMs > 0) st.positionMs.toFloat() / st.durationMs else 0f, st.playing,
-                st.positionMs, st.durationMs, { Playback.seekTo((it * st.durationMs).toLong()) },
+                st.positionMs, st.durationMs, { Playback.seekTo((it * st.durationMs).toLong()) }, song = if (Takeover.isTakeover(t)) null else t.id,
             ) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     PlainIconButton(I.Shuffle, "Shuffle ${if (st.shuffle) "on" else "off"}", { Playback.setShuffle(!st.shuffle) }, if (st.shuffle) C.Amber else C.TextMid)
@@ -258,17 +259,11 @@ private fun SongName(nav: Nav, t: Track, album: Album?, rating: Int, st: PlaySta
                 GlassCircle(I.Down, "Library") { nav.toLibrary() }
                 if (!Takeover.isTakeover(t)) CueButton(t)
             }
-            androidx.compose.animation.AnimatedContent(
-                targetState = t,
-                modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
-                transitionSpec = { (fadeIn(tween(260)) + slideInVertically(tween(300)) { it / 4 }) togetherWith fadeOut(tween(150)) },
-                contentAlignment = Alignment.Center,
-                label = "song name",
-            ) { song ->
+            MovingNames(st, t, Modifier.weight(1f).padding(horizontal = 8.dp)) { song ->
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                     val title = if (Takeover.isTakeover(song)) song.title else ArtRepo.cleanSongTitle(song.title).ifBlank { song.title }
                     Text(
-                        if (flow) title.uppercase() else title,
+                        if (flow) title.uppercase() else title, modifier = if (song.id == t.id) Modifier.wordsPlace("name", if (flow) 26f else 22f) else Modifier,
                         style = if (flow) display(26.sp).copy(lineHeight = 30.sp, letterSpacing = 0.sp) else display(22.sp),
                         maxLines = if (flow) 2 else 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
                     )
@@ -992,10 +987,12 @@ fun CoverPager(st: PlayState, page: @Composable (Track, Boolean) -> Unit) {
     LaunchedEffect(st.index) {
         if (pager.currentPage != st.index && st.index in queue.indices) {
             if (kotlin.math.abs(pager.currentPage - st.index) > 1) pager.scrollToPage(st.index)
+            else if (style == "turn") pager.animateScrollToPage(st.index, animationSpec = androidx.compose.animation.core.tween(440, easing = androidx.compose.animation.core.CubicBezierEasing(0.30f, 0.15f, 0.55f, 1f)))
             else pager.animateScrollToPage(st.index, animationSpec = androidx.compose.animation.core.tween(if (style == "slide") 450 else 650, easing = androidx.compose.animation.core.FastOutSlowInEasing))
         }
     }
-    androidx.compose.runtime.SideEffect { CoverSwipe.ids = queue.map { it.id } }
+    androidx.compose.runtime.SideEffect { CoverSwipe.ids = queue.map { it.id }; CoverSwipe.pager = pager }
+    androidx.compose.runtime.DisposableEffect(pager) { onDispose { if (CoverSwipe.pager === pager) CoverSwipe.pager = null } }
     LaunchedEffect(pager) {
         androidx.compose.runtime.snapshotFlow { pager.currentPage + pager.currentPageOffsetFraction }.collect { CoverSwipe.pos = it }
     }
@@ -1025,7 +1022,9 @@ fun CoverPager(st: PlayState, page: @Composable (Track, Boolean) -> Unit) {
         }
     }
     val gap = 16.dp
-    androidx.compose.foundation.pager.HorizontalPager(pager, Modifier.fillMaxSize().tourTarget("cover"), beyondViewportPageCount = 1, pageSpacing = gap) { i ->
+    // Let go, a cover stops at a set moment instead of creeping over its last pixels.
+    val settle = androidx.compose.foundation.pager.PagerDefaults.flingBehavior(pager, snapAnimationSpec = androidx.compose.animation.core.tween(320, easing = androidx.compose.animation.core.CubicBezierEasing(0.25f, 0.6f, 0.60f, 1f)))
+    androidx.compose.foundation.pager.HorizontalPager(pager, Modifier.fillMaxSize().tourTarget("cover"), flingBehavior = settle, beyondViewportPageCount = 1, pageSpacing = gap) { i ->
         val song = queue.getOrNull(i) ?: return@HorizontalPager
         // o: 0 = in place, +1 = one page to the left (earlier song), -1 = one page to the right (next song).
         fun off() = ((pager.currentPage - i) + pager.currentPageOffsetFraction).coerceIn(-1f, 1f)
@@ -1039,6 +1038,7 @@ fun CoverPager(st: PlayState, page: @Composable (Track, Boolean) -> Unit) {
                     // Fade, Zoom, Flip and Reveal keep both covers in the same place; only Slide moves.
                     val pin = o * (size.width + gap.toPx())
                     when (style) {
+                        "turn" -> turnedPage(o)
                         "fade" -> { translationX = pin; alpha = 1f - a }
                         "zoom" -> {
                             translationX = pin
@@ -1097,20 +1097,67 @@ fun CoverPager(st: PlayState, page: @Composable (Track, Boolean) -> Unit) {
  * quick flick counts as much as a long drag; sideways swipes stay with the cover (change song).
  */
 private fun Modifier.playerSwipes(nav: Nav): Modifier = pointerInput(nav) {
-    var total = 0f
-    var sideways = 0f
+    var total = 0f; var way = 0; var felt = false
     val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
+    // The page follows the finger from the first step; it goes on when let go past a quarter of the way or with a flick, and back otherwise.
+    val full = { Pages.height * 0.55f }
+    fun let(go: Boolean) {
+        if (way == 0) return
+        val v = tracker.calculateVelocity().y * way; val on = go && (v > 500.dp.toPx() || total * way / full() > 0.24f && v > -300.dp.toPx())
+        Pages.release(on, v / full()); if (on) { if (way < 0) nav.toLibrary() else nav.go(Route.Settings) }
+        way = 0
+    }
     detectVerticalDragGestures(
-        onDragStart = { total = 0f; sideways = 0f; tracker.resetTracking() },
-        onDragEnd = {
-            val v = tracker.calculateVelocity().y
-            val th = 56.dp.toPx(); val fling = 900.dp.toPx()
-            when {
-                total < -th || (v < -fling && total < 0) -> nav.toLibrary()
-                total > th || (v > fling && total > 0) -> nav.go(Route.Settings)
+        onDragStart = { total = 0f; way = 0; felt = false; tracker.resetTracking() }, onDragCancel = { let(false) }, onDragEnd = { let(true) },
+    ) { change, dy ->
+        total += dy; tracker.addPosition(change.uptimeMillis, change.position); change.consume()
+        if (way == 0 && nav.top == Route.Player && dy != 0f) { val w = if (dy < 0) -1 else 1; if (if (w < 0) Pages.hold(nav.libraryUnder(), false) else Pages.hold(Route.Settings, true)) way = w }
+        if (way != 0) { val p = total * way / full(); Pages.drag(p); val past = p > 0.24f; if (past != felt) { felt = past; Haptics.tick(0.7f) } }
+    }
+}
+
+/**
+ * The names of the songs either side of a swipe, moving with their covers as one page; between two songs the height
+ * goes evenly from one to the other, so nothing jumps when they settle.
+ */
+@Composable
+private fun MovingNames(st: PlayState, now: Track, modifier: Modifier, name: @Composable (Track) -> Unit) {
+    val q = st.queue; val style = AppState.settings.collectAsState().value.coverAnim
+    fun at(): Float { val p = CoverSwipe.now(); return if (p < 0f || q.getOrNull(st.index)?.id != now.id || abs(p - st.index) > 1.5f) st.index.toFloat() else p }
+    val low by remember(q, st.index, now.id) { androidx.compose.runtime.derivedStateOf { kotlin.math.floor(at() + 0.002f).toInt() } }
+    val two by remember(q, st.index, now.id) { androidx.compose.runtime.derivedStateOf { at() - kotlin.math.floor(at() + 0.002f) > 0.002f } }
+    val songs = if (q.getOrNull(st.index)?.id != now.id) listOf(st.index to now) else listOfNotNull(q.getOrNull(low)?.let { low to it }, if (two) q.getOrNull(low + 1)?.let { low + 1 to it } else null)
+    androidx.compose.ui.layout.Layout(content = {
+        songs.forEach { (i, song) ->
+            androidx.compose.runtime.key(i, song.id) {
+                Box(Modifier.graphicsLayer {
+                    val o = (at() - i).coerceIn(-1f, 1f); val a = abs(o)
+                    when (style) {
+                        "turn" -> { translationX = -o * size.width * 0.9f; turnedPage(o); alpha = 1f - ramp(a, 0.1f, 0.95f) }
+                        "slide" -> { translationX = -o * size.width * 0.9f; alpha = 1f - ramp(a, 0.1f, 0.9f) }
+                        else -> { translationY = -o * 14.dp.toPx(); alpha = 1f - ramp(a, 0f, 0.5f) }
+                    }
+                }) { name(song) }
             }
-        },
-    ) { change, dy -> total += dy; tracker.addPosition(change.uptimeMillis, change.position); change.consume() }
+        }
+    }, modifier = if (!two) modifier else modifier
+        // On their way they melt away before they reach the buttons beside them.
+        .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+        .drawWithContent { drawContent(); val f = at() - kotlin.math.floor(at()); val edge = Color.Black.copy(alpha = 1f - ramp(minOf(f, 1f - f), 0f, 0.12f)); drawRect(Brush.horizontalGradient(0f to edge, 0.10f to Color.Black, 0.90f to Color.Black, 1f to edge), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn) }) { ms, c ->
+        val ps = ms.map { it.measure(c.copy(minHeight = 0)) }
+        val f = (at() - low).coerceIn(0f, 1f)
+        val h = if (ps.size < 2) ps.firstOrNull()?.height ?: 0 else (ps[0].height + (ps[1].height - ps[0].height) * f).toInt()
+        layout(c.maxWidth, h) { ps.forEach { it.place(0, (h - it.height) / 2) } }
+    }
+}
+
+/** A song's page between two songs: it leans back at the side where the two meet, and dims. [o]: 1 = gone to the left, -1 = still to come from the right. */
+internal fun androidx.compose.ui.graphics.GraphicsLayerScope.turnedPage(o: Float) {
+    val a = abs(o)
+    cameraDistance = 11f * density; rotationY = o * 26f
+    val s = 1f - 0.10f * a; scaleX = s; scaleY = s; alpha = 1f - 0.62f * a
+    // What it loses by leaning back it gains towards the seam, so the two pages stay together.
+    translationX += o * (1f - a) * 0.22f * size.width
 }
 
 /**
@@ -1180,7 +1227,7 @@ private fun FlowPlayer(nav: Nav, t: Track, st: PlayState, settings: AppSettings,
                 val peaks = if (Takeover.isTakeover(t)) livePeaks else filePeaks
                 SeekZone(
                     settings.seekStyle, peaks, if (st.durationMs > 0) st.positionMs.toFloat() / st.durationMs else 0f, st.playing,
-                    st.positionMs, st.durationMs, { Playback.seekTo((it * st.durationMs).toLong()) },
+                    st.positionMs, st.durationMs, { Playback.seekTo((it * st.durationMs).toLong()) }, song = if (Takeover.isTakeover(t)) null else t.id,
                 ) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                         OutlineRound(I.Shuffle, "Shuffle", 44.dp, if (st.shuffle) C.Amber else Color.White.copy(alpha = 0.85f)) { Playback.setShuffle(!st.shuffle) }
@@ -1218,6 +1265,9 @@ internal fun OutlineRound(icon: String, desc: String, size: androidx.compose.ui.
 object CoverSwipe {
     /** Pager position: 3.0 = on the 4th song, 3.4 = 40 % of the way to the 5th. */
     var pos by androidx.compose.runtime.mutableFloatStateOf(-1f)
+    /** The pager itself, for what has to move in the same frame. */
+    var pager by androidx.compose.runtime.mutableStateOf<androidx.compose.foundation.pager.PagerState?>(null)
+    fun now(): Float = pager?.let { it.currentPage + it.currentPageOffsetFraction } ?: pos
     var ids: List<Long> = emptyList()
     val colors = androidx.compose.runtime.mutableStateMapOf<Long, Color>()
     /** Cover and whole-player heights (px), so the circle reveal lines up on both. */
@@ -1227,12 +1277,12 @@ object CoverSwipe {
     /** Remembers a song's colour once its cover is loaded. */
     @Composable
     fun Register(song: Track, bmp: android.graphics.Bitmap?) {
-        LaunchedEffect(song.id, bmp) { if (bmp != null) colors[song.id] = glowColor(bmp) }
+        LaunchedEffect(song.id, bmp) { if (bmp != null) colors[song.id] = Tones.make(bmp) }
     }
 
     /** The two songs either side of the swipe, and how far it has gone; null when not between songs. */
     fun split(): Triple<Color, Color, Float>? {
-        val p = pos
+        val p = now()
         if (p < 0f) return null
         val i = kotlin.math.floor(p).toInt()
         val f = p - i
@@ -1245,7 +1295,7 @@ object CoverSwipe {
     /** The colour at the pager position (blended mid-swipe); null when a colour is not known yet. */
     fun colorAt(): Color? {
         split()?.let { (c0, c1, f) -> return androidx.compose.ui.graphics.lerp(c0, c1, f) }
-        val p = pos
+        val p = now()
         if (p < 0f) return null
         return colors[ids.getOrNull(kotlin.math.round(p).toInt()) ?: return null]
     }

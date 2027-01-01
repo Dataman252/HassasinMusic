@@ -109,8 +109,10 @@ data class AppSettings(
     val volumeFineAt: Int = 0,
     /** The app volume last used on each output (Phone, Hi-Res Direct...), so switching back returns to its level. */
     val volByOutput: Map<String, Int> = emptyMap(),
-    /** How the cover changes with the song: "slide", "fade", "zoom", "flip". */
-    val coverAnim: String = "slide",
+    /** How the cover changes with the song: "turn", "slide", "fade", "zoom", "flip", "mask", "wipe". */
+    val coverAnim: String = "turn",
+    /** The 3D turn took the place of Slide as the usual one (once, 0.31.0). */
+    val turnDefault: Boolean = true,
     /** Second line of the notification card: "quality" (artist · format · output), "lyrics" (the line sung now), "artist". */
     val notifLine: String = "quality",
     /** Buttons beside the play controls on the card: "shuffle_repeat", "seek", "love_lyrics". */

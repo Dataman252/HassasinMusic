@@ -186,6 +186,12 @@ fun AlbumGrid(nav: Nav, lib: LibraryData, pad: PaddingValues) {
     )
 }
 
+/** Goes to row [i] when it is not in full view, a third down the screen. */
+internal suspend fun androidx.compose.foundation.lazy.LazyListState.bringIn(i: Int) {
+    val l = layoutInfo; val v = l.visibleItemsInfo.firstOrNull { it.index == i }
+    if (v == null || v.offset < l.viewportStartOffset || v.offset + v.size > l.viewportEndOffset) scrollToItem(i, -(l.viewportEndOffset - l.viewportStartOffset) / 3)
+}
+
 /** A list that starts where the same tab was last scrolled to (changing size keeps your place). */
 @Composable
 internal fun rememberAnchoredList(kind: String): androidx.compose.foundation.lazy.LazyListState {
@@ -368,11 +374,12 @@ internal fun PlayShuffleRow(tracks: List<Track>, inset: androidx.compose.ui.unit
 fun TracksScreen(nav: Nav, r: Route.Tracks) {
     val lib by AppState.library.collectAsState()
     val stats by AppState.stats.collectAsState()
-    val st by Playback.state.collectAsState()
+    val nowId = nowPlayingId()
     val sort = AppState.settings.collectAsState().value.let { it.songSort + it.songSortDesc }
     val tracks = remember(lib, stats, r, sort) { tracksFor(r.kind, r.arg, lib, stats) }
     androidx.compose.runtime.LaunchedEffect(tracks) { Select.pool = tracks }
     val sb = androidx.compose.foundation.lazy.rememberLazyListState()
+    FollowSong({ id -> tracks.indexOfFirst { it.id == id }.let { if (it < 0) -1 else it + 2 } }) { i -> sb.bringIn(i) }
     Backdrop(Color(0xFF1B1F4A)) {
         LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), state = sb, contentPadding = PaddingValues(bottom = 16.dp)) {
             item { Header(r.title, { nav.back() }) }
@@ -389,7 +396,7 @@ fun TracksScreen(nav: Nav, r: Route.Tracks) {
                 )
             }
             itemsIndexed(tracks, key = { _, t -> t.id }) { i, t ->
-                TrackRow(t, st.current?.id == t.id, { Playback.playList(tracks, i, shuffle = false) }, songActions(nav, t))
+                TrackRow(t, nowId == t.id, { Playback.playList(tracks, i, shuffle = false) }, songActions(nav, t))
             }
         }
         Box(Modifier.fillMaxSize().statusBarsPadding()) { ListScrollBar(sb) { i -> if (sortable(r.kind)) tracks.getOrNull(i - 2)?.let(::songLetter) else null } }
@@ -399,9 +406,10 @@ fun TracksScreen(nav: Nav, r: Route.Tracks) {
 @Composable
 fun AlbumScreen(nav: Nav, key: String) {
     val lib by AppState.library.collectAsState()
-    val st by Playback.state.collectAsState()
+    val nowId = nowPlayingId()
     val a = lib.albums.firstOrNull { it.key == key } ?: run { Header("Album", { nav.back() }); return }
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    FollowSong({ id -> a.tracks.indexOfFirst { it.id == id }.let { if (it < 0) -1 else it + 2 } }) { i -> list.bringIn(i) }
     Backdrop(Color(0xFF2A1F5C)) {
         LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), state = list, contentPadding = PaddingValues(bottom = 16.dp)) {
             item { Header("", { nav.back() }) { RoundButton(I.Image, "Fix album art", { nav.go(Route.FixArt(a.key)) }) } }
@@ -427,7 +435,7 @@ fun AlbumScreen(nav: Nav, key: String) {
                 }
             }
             itemsIndexed(a.tracks, key = { _, t -> t.id }) { i, t ->
-                TrackRow(t, st.current?.id == t.id, { Playback.playList(a.tracks, i, shuffle = false) }, songActions(nav, t), showArt = false, number = t.trackNo.takeIf { it > 0 } ?: (i + 1))
+                TrackRow(t, nowId == t.id, { Playback.playList(a.tracks, i, shuffle = false) }, songActions(nav, t), showArt = false, number = t.trackNo.takeIf { it > 0 } ?: (i + 1))
             }
         }
     }
@@ -436,7 +444,7 @@ fun AlbumScreen(nav: Nav, key: String) {
 @Composable
 fun SearchScreen(nav: Nav) {
     val lib by AppState.library.collectAsState()
-    val st by Playback.state.collectAsState()
+    val nowId = nowPlayingId()
     var q by remember { mutableStateOf("") }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
@@ -469,7 +477,7 @@ fun SearchScreen(nav: Nav) {
                 Spacer(Modifier.height(14.dp))
             }
             if (songs.isNotEmpty()) item { Text("Songs", style = display(14.sp, FontWeight.Medium), modifier = Modifier.padding(start = 20.dp, bottom = 4.dp)) }
-            itemsIndexed(songs, key = { _, t -> t.id }) { i, t -> TrackRow(t, st.current?.id == t.id, { Playback.playList(songs, i, shuffle = false) }, songActions(nav, t)) }
+            itemsIndexed(songs, key = { _, t -> t.id }) { i, t -> TrackRow(t, nowId == t.id, { Playback.playList(songs, i, shuffle = false) }, songActions(nav, t)) }
         }
     }
 }
@@ -479,10 +487,11 @@ data class LibTab(val label: String, val icon: String, val kind: String)
 
 /** Every library tab, in the default order; people arrange and hide them (Arrange). */
 val LIB_TABS = listOf(
-    LibTab("All songs", I.Note, "all"), LibTab("Recently added", I.Plus, "recent"), LibTab("Recently played", I.Clock, "played"),
-    LibTab("Most played", I.Chart, "most"), LibTab("Hi-Res", I.HiRes, "hires"), LibTab("Stereo", I.Stereo, "stereo"), LibTab("Surround", I.Surround, "surround"), LibTab("Albums", I.Album, "albums"),
-    LibTab("Artists", I.Artist, "artists"), LibTab("Playlists", I.Playlist, "playlists"), LibTab("Folders", I.Folder, "folders"), LibTab("Top rated", I.Star, "top"),
-    LibTab("Genres", I.Genre, "genres"),
+    // Ways through the whole library, then what you played or added, then kinds of sound.
+    LibTab("All songs", I.Note, "all"), LibTab("Albums", I.Album, "albums"), LibTab("Artists", I.Artist, "artists"), LibTab("Playlists", I.Playlist, "playlists"),
+    LibTab("Folders", I.Folder, "folders"), LibTab("Genres", I.Genre, "genres"),
+    LibTab("Recently added", I.Plus, "recent"), LibTab("Recently played", I.Clock, "played"), LibTab("Most played", I.Chart, "most"), LibTab("Top rated", I.Star, "top"),
+    LibTab("Hi-Res", I.HiRes, "hires"), LibTab("Stereo", I.Stereo, "stereo"), LibTab("Surround", I.Surround, "surround"),
 )
 
 /**
@@ -494,7 +503,7 @@ val LIB_TABS = listOf(
 fun LibraryHub(nav: Nav) {
     val lib by AppState.library.collectAsState()
     val stats by AppState.stats.collectAsState()
-    val st by Playback.state.collectAsState()
+    val nowId = nowPlayingId()
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var refreshing by remember { mutableStateOf(false) }
@@ -595,8 +604,8 @@ fun LibraryHub(nav: Nav) {
                                 val t = tracks[i]
                                 ZItem(
                                     "s${t.id}", t.title, t.artist, songMeta(t, stats[t.id]?.plays ?: 0), t.hiRes,
-                                    playing = st.current?.id == t.id, picked = t.id in Select.ids,
-                                    onClick = { if (Select.active) Select.toggle(t) else { Playback.playList(tracks, i, shuffle = false); nav.go(Route.Player) } },
+                                    playing = nowId == t.id, picked = t.id in Select.ids,
+                                    onClick = { if (Select.active) Select.toggle(t) else { CoverFlight.tapped = t; Playback.playList(tracks, i, shuffle = false); nav.go(Route.Player) } },
                                     onLong = { Select.toggle(t) }, actions = songActions(nav, t),
                                     pic = { m, s, c -> ArtBox(albumOf(t), s, c, m) },
                                 )

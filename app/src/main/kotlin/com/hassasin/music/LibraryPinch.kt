@@ -156,6 +156,10 @@ class ZItem(
     val onClick: () -> Unit, val onLong: (() -> Unit)? = null, val actions: List<MenuAction> = emptyList(),
     val pic: @Composable (Modifier, Dp, Dp) -> Unit,
 ) {
+    /** Songs: where their cover and words are, for the flight to the player and back. */
+    fun place(corner: Dp) = if (key[0] == 's' && !LibSize.pinching) Modifier.coverPlace("pic:$key", corner) else Modifier
+    fun words(sp: Float) = if (key[0] == 's' && !LibSize.pinching) Modifier.wordsPlace("txt:$key", sp) else Modifier
+
     /** The same item without its picture (the morph draws the pictures itself). */
     fun blank() = ZItem(key, title, sub, meta, hiRes, playing, picked, {}, null, actions) { m, s, _ -> Spacer(m.size(s)) }
 }
@@ -387,6 +391,10 @@ private fun ZoomLevel(
     if (z.cols > 0 || z.twoCol) {
         val cols = if (z.twoCol) 2 else z.cols
         val gs = rememberAnchoredGrid(kind)
+        FollowSong({ id -> if (kind == "albums" || kind == "artists") -1 else (0 until count).firstOrNull { keyOf(it) == id }?.plus(off) ?: -1 }) { i ->
+            val l = gs.layoutInfo; val v = l.visibleItemsInfo.firstOrNull { it.index == i }
+            if (v == null || v.offset.y < 0 || v.offset.y + v.size.height > l.viewportEndOffset) gs.scrollToItem(i, -l.viewportEndOffset / 3)
+        }
         val gap = if (z.twoCol) 8.dp else if (cols >= 4) 10.dp else 14.dp
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val card = (maxWidth - 40.dp - gap * (cols - 1)) / cols
@@ -404,6 +412,7 @@ private fun ZoomLevel(
         }
     } else Box(Modifier.fillMaxSize()) {
         val ls = rememberAnchoredList(kind)
+        FollowSong({ id -> if (kind == "albums" || kind == "artists") -1 else (0 until count).firstOrNull { keyOf(it) == id }?.plus(off) ?: -1 }) { i -> ls.bringIn(i) }
         LazyColumn(state = ls, contentPadding = PaddingValues(top = top, bottom = bottom)) {
             if (head != null) item(key = "~header") { head(20.dp) }
             items(count, key = keyOf) { i -> ZRow(itemAt(i), z, 20.dp) }
@@ -424,10 +433,10 @@ private fun ZRow(it: ZItem, z: LibSize.L, inset: Dp) {
     ) {
         if (z.art > 0.dp) {
             val corner = if (z.art <= 32.dp) 6.dp else if (z.art <= 80.dp) 12.dp else 16.dp
-            it.pic(Modifier, z.art, corner)
+            it.pic(it.place(corner), z.art, corner)
             Spacer(Modifier.width(if (z.art >= 80.dp) 16.dp else 12.dp))
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (z.lines == 3) 3.dp else 0.dp)) {
+        Column(Modifier.weight(1f).then(it.words(if (z.big) 19f else 15f)), verticalArrangement = Arrangement.spacedBy(if (z.lines == 3) 3.dp else 0.dp)) {
             Text(it.title, style = body(if (z.big) 19.sp else 15.sp, FontWeight.SemiBold, if (it.playing) C.Amber else C.TextHi), maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (z.lines == 2) Row(verticalAlignment = Alignment.CenterVertically) {
                 Sub(it, z, Modifier.weight(1f))
@@ -468,7 +477,7 @@ private fun ZTile(it: ZItem, size: Dp, cols: Int) {
             .combinedClickable(onClick = { if (LibSize.tapOk()) it.onClick() }, onLongClick = it.onLong?.let { l -> { if (LibSize.tapOk()) l() } }),
     ) {
         Box {
-            it.pic(if (it.playing) Modifier.border(2.dp, C.Amber, shape) else Modifier, size, corner)
+            it.pic(it.place(corner).then(if (it.playing) Modifier.border(2.dp, C.Amber, shape) else Modifier), size, corner)
             if (it.picked) Box(Modifier.matchParentSize().background(C.Amber.copy(alpha = 0.35f), shape), contentAlignment = Alignment.Center) {
                 Text("✓", style = body(22.sp, FontWeight.Bold, Color.Black))
             }
@@ -479,7 +488,7 @@ private fun ZTile(it: ZItem, size: Dp, cols: Int) {
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             // Kept clear of the tile's rounded bottom corners, so no letter is cut.
-            Column(Modifier.weight(1f).padding(start = 4.dp, end = if (cols <= 3 && it.actions.isNotEmpty()) 0.dp else 4.dp, top = 6.dp)) {
+            Column(Modifier.weight(1f).padding(start = 4.dp, end = if (cols <= 3 && it.actions.isNotEmpty()) 0.dp else 4.dp, top = 6.dp).then(it.words(if (cols >= 4) 11f else if (cols == 1) 16f else 13f))) {
                 Text(it.title, style = body(if (cols >= 4) 11.sp else if (cols == 1) 16.sp else 13.sp, FontWeight.Bold, if (it.playing) C.Amber else C.TextHi), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (it.sub.isNotBlank()) Text(it.sub, style = body(if (cols == 1) 13.sp else 11.sp, color = C.TextMid), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }

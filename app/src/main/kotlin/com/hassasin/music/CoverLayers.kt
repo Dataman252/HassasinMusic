@@ -3,7 +3,6 @@ package com.hassasin.music
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color as AColor
-import android.os.Build
 import android.util.Log
 import android.util.LruCache
 import androidx.compose.animation.core.tween
@@ -18,9 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -48,7 +45,10 @@ import kotlin.math.sqrt
  * in behind, [subject] the main subject cut out, [text] the letters printed on the cover. Found on the phone
  * by Google's ML Kit (through Google Play services); worked out once per album and kept on the phone.
  */
-class CoverLayer(val bmp: Bitmap, val kind: String, val depth: Float? = null, val name: String = kind)
+class CoverLayer(val bmp: Bitmap, val kind: String, val depth: Float? = null, val name: String = kind) {
+    /** Its soft shadow, blurred once into a small picture: a live blur would be worked out again for every frame. */
+    val shadow: Bitmap by lazy { CoverLayers.softShadow(bmp) }
+}
 
 /** [backDepth] / a layer's depth: null = the automatic depth (and the "Layers that move" setting). */
 class CoverLayerSet(val back: Bitmap, val layers: List<CoverLayer>, val backDepth: Float? = null) {
@@ -65,6 +65,20 @@ object CoverLayers {
     private const val VERSION = "v15:"
     private val memory = LruCache<String, CoverLayerSet>(6)
     private val none = HashSet<String>()
+    /** What was shown last for an album, so a cover that comes back has its layers from the first frame. */
+    private val seen = LruCache<String, Pair<Int, CoverLayerSet>>(6)
+    fun last(albumKey: String?): CoverLayerSet? = albumKey?.let { seen.get(it) }?.takeIf { it.first == version }?.second
+    fun keep(albumKey: String, s: CoverLayerSet?) { if (s == null) seen.remove(albumKey) else seen.put(albumKey, version to s) }
+
+    internal fun softShadow(b: Bitmap): Bitmap {
+        val n = 96; val s = Bitmap.createScaledBitmap(Bitmap.createScaledBitmap(b, n * 3, n * 3, true), n, n, true)
+        val px = IntArray(n * n); s.getPixels(px, 0, n, 0, 0, n, n)
+        var a = FloatArray(n * n) { (px[it] ushr 24).toFloat() }
+        // Two even passes each way, about 10 dp on a full-width cover.
+        repeat(2) { for (step in intArrayOf(1, n)) { val o = FloatArray(n * n); for (y in 0 until n) for (x in 0 until n) { var sum = 0f; val at = if (step == 1) x else y
+            for (k in -2..2) { val p = at + k; if (p in 0 until n) sum += a[if (step == 1) y * n + p else p * n + x] }; o[y * n + x] = sum / 5f }; a = o } }
+        return Bitmap.createBitmap(IntArray(n * n) { (a[it] * 0.45f).toInt().coerceIn(0, 255) shl 24 }, n, n, Bitmap.Config.ARGB_8888)
+    }
     private val lock = Mutex()
     /** Bumped when a new split is ready, so covers waiting for it pick it up. */
     var version by mutableIntStateOf(0); private set
@@ -460,17 +474,28 @@ object CoverLayers {
  */
 @Composable
 fun BoxScope.CoverPicture(bmp: Bitmap, albumKey: String?, counterRotate: (() -> Float)? = null) {
-    Image(bmp.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
     val settings = AppState.settings.collectAsState().value
-    if (settings.tilt3d != "layers" || albumKey == null) return
+    val layered = settings.tilt3d == "layers" && albumKey != null
+    // As large and as deep as the background layer that comes over it: the cover must not grow when its layers arrive.
+    val plain = androidx.compose.runtime.remember(bmp) { bmp.asImageBitmap() }
+    Image(plain, null, contentScale = ContentScale.Crop, modifier = if (layered) Modifier.fillMaxSize().depth(if ("back" in settings.tiltLayers.split(',')) -4f else 0f, overscan = LAYER_OVERSCAN, counterRotate = counterRotate) else Modifier.fillMaxSize())
+    if (!layered || albumKey == null) return
     // The same album with a changed cover gets its own split.
-    val key = androidx.compose.runtime.remember(albumKey, bmp) { albumKey + "#" + java.lang.Long.toHexString(ArtRepo.dHash(bmp)) }
     val version = CoverLayers.version
-    var set by androidx.compose.runtime.remember(key) { androidx.compose.runtime.mutableStateOf<CoverLayerSet?>(null) }
-    LaunchedEffect(key, version) { set = CoverLayers.forCover(key, albumKey, bmp) }
+    val atOnce = androidx.compose.runtime.remember(albumKey) { CoverLayers.last(albumKey) }
+    var set by androidx.compose.runtime.remember(albumKey) { androidx.compose.runtime.mutableStateOf(atOnce) }
+    LaunchedEffect(albumKey, bmp, version) {
+        val key = withContext(Dispatchers.Default) { albumKey + "#" + java.lang.Long.toHexString(ArtRepo.dHash(bmp)) }
+        val s = CoverLayers.forCover(key, albumKey, bmp); CoverLayers.keep(albumKey, s)
+        if (s != null && s !== set) withContext(Dispatchers.Default) { s.back.prepareToDraw(); s.layers.forEach { it.bmp.prepareToDraw(); if (it.kind != "text") it.shadow.prepareToDraw() } }
+        set = s
+    }
     val s = set ?: return
-    LayeredCover(s, settings.tiltLayers, counterRotate, fadeKey = key)
+    LayeredCover(s, settings.tiltLayers, counterRotate, fadeKey = if (atOnce != null) null else albumKey)
 }
+
+/** How much larger than its frame a layered cover is drawn, so the edges never show when it tilts. */
+internal const val LAYER_OVERSCAN = 1.07f
 
 /** Draws a layer set at its depths (also the editor's live preview). */
 @Composable
@@ -489,11 +514,11 @@ fun BoxScope.LayeredCover(s: CoverLayerSet, tiltLayers: String, counterRotate: (
         Image(s.back.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().depth(backD, overscan = 1.07f, counterRotate = counterRotate))
         for (l in s.layers.sortedBy { depthOf(it) }) {
             val d = depthOf(l)
-            val img = l.bmp.asImageBitmap()
+            val img = androidx.compose.runtime.remember(l) { l.bmp.asImageBitmap() }
             // A lifted shape (not text) casts a soft shadow on what is behind it.
-            if (l.kind != "text" && d > backD) Image(img, null, contentScale = ContentScale.Crop, colorFilter = ColorFilter.tint(Color.Black.copy(alpha = 0.45f)),
-                modifier = Modifier.fillMaxSize().depth((backD + d) / 2f, overscan = 1.07f, counterRotate = counterRotate).graphicsLayer { translationY = 6.dp.toPx() }
-                    .then(if (Build.VERSION.SDK_INT >= 31) Modifier.blur(10.dp) else Modifier))
+            val under by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, l) { value = withContext(Dispatchers.Default) { l.shadow.asImageBitmap() } }
+            if (l.kind != "text" && d > backD) under?.let { sh -> Image(sh, null, contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().depth((backD + d) / 2f, overscan = 1.07f, counterRotate = counterRotate).graphicsLayer { translationY = 6.dp.toPx() }) }
             Image(img, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().depth(d, overscan = 1.07f, counterRotate = counterRotate))
         }
     }

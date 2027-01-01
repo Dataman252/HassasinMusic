@@ -71,6 +71,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
@@ -132,10 +134,12 @@ class Nav {
      * From the player back to the library screen it was opened from (folder, album, list), not its first page.
      * Settings and editors opened on the way are skipped too: the player opened from Settings goes to the library.
      */
+    private fun notLibrary(r: Route) = r == Route.Player || r.isSheet || r == Route.Settings || r is Route.SettingsPage ||
+        r == Route.QualitySetup || r == Route.Credits || r == Route.LayerEditor || r is Route.EditTags
+    /** The page [toLibrary] would show. */
+    fun libraryUnder(): Route = stack.lastOrNull { !notLibrary(it) } ?: Route.Home
     fun toLibrary() {
         Haptics.nav(false)
-        fun notLibrary(r: Route) = r == Route.Player || r.isSheet || r == Route.Settings || r is Route.SettingsPage ||
-            r == Route.QualitySetup || r == Route.Credits || r == Route.LayerEditor || r is Route.EditTags
         while (stack.size > 1 && notLibrary(stack.last())) stack.removeAt(stack.lastIndex)
         if (stack.last() == Route.Player) tab(Route.Home)
     }
@@ -256,13 +260,6 @@ class MainActivity : ComponentActivity() {
         Look.flow = settings.theme == "flow"
         Accent.apply(settings)
         Viz.enabled = settings.vizStyle != "off"
-        // Back: from the library it goes to Now playing (when a song is loaded); from Now playing over the
-        // library it leaves the app, so the two never bounce back and forth.
-        val hasSong = Playback.state.collectAsState().value.current != null
-        val playerOnLibrary = nav.stack.size == 2 && nav.stack.last() == Route.Player
-        BackHandler(enabled = (nav.stack.size > 1 && !playerOnLibrary) || (nav.stack.size == 1 && hasSong)) {
-            if (nav.stack.size == 1) nav.go(Route.Player) else nav.back()
-        }
         // Changing the look rebuilds every surface with the new colours.
         key(settings.theme, settings.accent, settings.accentCustom) {
             // Haptics everywhere: every tap that goes through is felt, and every list has detents.
@@ -277,44 +274,25 @@ class MainActivity : ComponentActivity() {
                 else {
                     val base = nav.base
                     androidx.compose.runtime.LaunchedEffect(base) { Select.clear() }
-                    val depth = nav.stack.count { !it.isSheet }
-                    var lastDepth by remember { mutableIntStateOf(depth) }
-                    val forward = depth >= lastDepth
-                    SideEffect { lastDepth = depth }
                     // The mini player floats over the pages instead of taking space from them: pages keep the
                     // same size while it slides in or out, so nothing jumps after a screen change.
                     val density = LocalDensity.current
-                    var miniHeight by remember { mutableIntStateOf(0) }
+                    val navBar = WindowInsets.navigationBars.getBottom(density)
+                    var miniHeight by remember { mutableIntStateOf(with(density) { 94.dp.roundToPx() }) }
                     val hasSong = Playback.state.collectAsState().value.current != null
                     val miniPad = with(density) { (if (hasSong) miniHeight else 0).toDp() }
-                    // The cover flies along from page to page.
-                    val came = remember { mutableStateOf(base) }; if (came.value != base) { CoverFlight.pages(came.value, base); came.value = base }
+                    CoverFlight.bar = if (hasSong) miniHeight + navBar else 0
                     Box(Modifier.fillMaxSize()) {
-                        AnimatedContent(
-                            targetState = base,
-                            modifier = Modifier.fillMaxSize(),
-                            transitionSpec = {
-                                val spring = spring<IntOffset>(dampingRatio = 0.9f, stiffness = 380f)
-                                when {
-                                    // The player rises from the bottom and sinks back down.
-                                    targetState == Route.Player -> (slideInVertically(spring) { it / 8 } + fadeIn(tween(240))) togetherWith (androidx.compose.animation.scaleOut(tween(280), targetScale = 0.94f) + fadeOut(tween(240)))
-                                    initialState == Route.Player -> (scaleIn(spring(0.95f, 380f), initialScale = 0.94f) + fadeIn(tween(220))) togetherWith (slideOutVertically(tween(260)) { it / 8 } + fadeOut(tween(220)))
-                                    // A new page comes all the way in over the old one, which moves back and darkens; going back is the same the other way.
-                                    forward -> (slideInHorizontally(spring) { it } togetherWith (slideOutHorizontally(spring) { -it / 4 } + fadeOut(tween(320), targetAlpha = 0.35f))).apply { targetContentZIndex = nav.stack.size.toFloat() }
-                                    else -> ((slideInHorizontally(spring) { -it / 4 } + fadeIn(tween(260), initialAlpha = 0.35f)) togetherWith slideOutHorizontally(spring) { it }).apply { targetContentZIndex = nav.stack.size.toFloat() }
-                                }
-                            },
-                            label = "screens",
-                        ) { r ->
+                        PageHost(nav, hasSong) { r ->
                             Box(
-                                Modifier.fillMaxSize().background(C.Ground).padding(bottom = if (r == Route.Player || r == Route.Dj) 0.dp else miniPad).drawWithContent {
+                                Modifier.fillMaxSize().groundAround(C.Ground).padding(bottom = if (r == Route.Player || r == Route.Dj) 0.dp else miniPad).drawWithContent {
                                     drawContent()
                                     if (r != Route.Player && r != Route.Dj) {
                                         // Scrolled content fades out under the status bar and above the mini player.
-                                        val top = WindowInsetsTop
-                                        drawRect(Brush.verticalGradient(listOf(C.Ground, C.Ground.copy(alpha = 0.85f), Color.Transparent), startY = 0f, endY = top + 14.dp.toPx()), size = Size(size.width, top + 14.dp.toPx()))
+                                        val top = WindowInsetsTop; val past = size.width * 0.15f
+                                        drawRect(Brush.verticalGradient(listOf(C.Ground, C.Ground.copy(alpha = 0.85f), Color.Transparent), startY = 0f, endY = top + 14.dp.toPx()), topLeft = Offset(-past, -past), size = Size(size.width + 2 * past, top + 14.dp.toPx() + past))
                                         val h = 28.dp.toPx()
-                                        drawRect(Brush.verticalGradient(listOf(Color.Transparent, C.Ground), startY = size.height - h, endY = size.height), topLeft = Offset(0f, size.height - h), size = Size(size.width, h))
+                                        drawRect(Brush.verticalGradient(listOf(Color.Transparent, C.Ground), startY = size.height - h, endY = size.height), topLeft = Offset(-past, size.height - h), size = Size(size.width + 2 * past, h))
                                     }
                                 },
                             ) {
@@ -342,12 +320,8 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
-                        AnimatedVisibility(
-                            base != Route.Player && base != Route.Dj, modifier = Modifier.align(Alignment.BottomCenter),
-                            enter = slideInVertically(tween(280)) { it } + fadeIn(tween(220)), exit = slideOutVertically(tween(220)) { it } + fadeOut(tween(160)),
-                        ) {
-                            Box(Modifier.navigationBarsPadding().onSizeChanged { if (it.height > 0) miniHeight = it.height }) { MiniPlayer(nav) }
-                        }
+                        // The small player slides out of the way with the pages.
+                        if (Pages.barWanted()) Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().onSizeChanged { if (it.height > 0) miniHeight = it.height }) { MiniPlayer(nav) }
                     }
                     CoverFlightLayer()
                     SheetHost(nav)
@@ -517,22 +491,33 @@ private fun MiniPlayer(nav: Nav) {
     val st by Playback.state.collectAsState()
     val t = st.current ?: return
     val shape = RoundedCornerShape(22.dp); val pull = remember { androidx.compose.animation.core.Animatable(Offset.Zero, Offset.VectorConverter) }
-    Box(Modifier.padding(horizontal = 12.dp, vertical = 6.dp).offset { IntOffset(pull.value.x.toInt(), pull.value.y.toInt()) }) {
+    Box(
+        Modifier
+            // Up opens the player, which follows the finger; sideways goes to the next or previous song, and the bar follows a little.
+            .pointerInput(Unit) {
+                val scope = kotlinx.coroutines.CoroutineScope(kotlin.coroutines.coroutineContext); var dx = 0f; var dy = 0f; var held = false; var side = false
+                val track = androidx.compose.ui.input.pointer.util.VelocityTracker(); val full = { Pages.height * 0.62f }
+                fun let(go: Boolean) { if (held) { val v = -track.calculateVelocity().y; if (go && (v > 500.dp.toPx() || -dy / full() > 0.26f && v > -300.dp.toPx())) { Pages.release(true, v / full()); nav.go(Route.Player) } else Pages.release(false, v / full()) }; held = false; side = false }
+                detectDragGestures(onDragStart = { dx = 0f; dy = 0f; held = false; side = false; track.resetTracking() }, onDragCancel = { let(false); scope.launch { pull.animateTo(Offset.Zero) } }, onDragEnd = {
+                    if (side && kotlin.math.abs(dx) > 56.dp.toPx()) { Haptics.click(); if (dx < 0) Playback.next() else Playback.previous() }
+                    let(true); scope.launch { pull.animateTo(Offset.Zero, spring(0.7f, 500f)) }
+                }) { c, d ->
+                    c.consume(); dx += d.x; dy += d.y; track.addPosition(c.uptimeMillis, c.position)
+                    if (!held && !side) { if (kotlin.math.abs(dx) > kotlin.math.abs(dy)) side = true else if (dy < 0) { CoverFlight.fromBar = true; held = Pages.hold(Route.Player, true) } }
+                    if (held) Pages.drag(-dy / full()) else if (side) scope.launch { pull.snapTo(Offset(dx * 0.35f, 0f)) }
+                }
+            }
+            // The player is made ready as soon as a finger comes down here.
+            .pointerInput(Unit) { awaitPointerEventScope { while (true) { val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial); if (e.type == androidx.compose.ui.input.pointer.PointerEventType.Press && e.changes[0].position.let { it.x < size.width * 0.58f && it.y < size.height * 0.68f }) Pages.warm = Route.Player else if (e.type == androidx.compose.ui.input.pointer.PointerEventType.Release && !Pages.moving) Pages.warm = null } } }
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .graphicsLayer { translationX = pull.value.x; val g = Pages.barGone(); translationY = g * (size.height + 60.dp.toPx()); alpha = 1f - ramp(g, 0.5f, 1f) },
+    ) {
         Column(
             Modifier.fillMaxWidth()
                 .glass(shape)
                 .then(if (Look.soft) Modifier else Modifier.background(Brush.verticalGradient(listOf(Color(0x99282450), Color(0x99121224))), shape))
                 .clip(shape)
-                // Up opens the player; sideways goes to the next or previous song. The bar follows the finger a little.
-                .pointerInput(Unit) {
-                    val scope = kotlinx.coroutines.CoroutineScope(kotlin.coroutines.coroutineContext); var dx = 0f; var dy = 0f
-                    detectDragGestures(onDragStart = { dx = 0f; dy = 0f }, onDragCancel = { scope.launch { pull.animateTo(Offset.Zero) } }, onDragEnd = {
-                        val far = 56.dp.toPx()
-                        if (-dy > far * 0.7f && -dy > kotlin.math.abs(dx)) nav.go(Route.Player) else if (kotlin.math.abs(dx) > far && kotlin.math.abs(dx) > kotlin.math.abs(dy)) { Haptics.click(); if (dx < 0) Playback.next() else Playback.previous() }
-                        scope.launch { pull.animateTo(Offset.Zero, spring(0.7f, 500f)) }
-                    }) { c, d -> c.consume(); dx += d.x; dy += d.y; scope.launch { pull.snapTo(if (kotlin.math.abs(dx) > kotlin.math.abs(dy)) Offset(dx * 0.35f, 0f) else Offset(0f, (dy * 0.35f).coerceAtMost(0f))) } }
-                }
-                .clickable { nav.go(Route.Player) }
+                .clickable { CoverFlight.fromBar = true; nav.go(Route.Player) }
                 .padding(start = 10.dp, end = 10.dp, top = 8.dp),
         ) {
             // While the finger is on the seek bar the second line shows the time it points at.
@@ -540,8 +525,7 @@ private fun MiniPlayer(nav: Nav) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             // A new song comes in from the side it was called from; the cover is not shown twice while it flies.
             val queue = st.index; val before = remember { mutableIntStateOf(queue) }; val next = queue >= before.intValue; SideEffect { before.intValue = queue }
-            val away = CoverFlight.now?.to == "player"
-            Box(Modifier.size(48.dp).coverPlace("mini", 12.dp)) { if (!away) AnimatedContent(t, transitionSpec = { (slideInHorizontally(tween(260)) { if (next) it / 2 else -it / 2 } + fadeIn(tween(220))) togetherWith fadeOut(tween(160)) }, contentKey = { it.id }, label = "mini cover") { ArtBox(albumOf(it), 48.dp, 12.dp) } }
+            Box(Modifier.size(48.dp).coverPlace("mini", 12.dp)) { AnimatedContent(t, transitionSpec = { (slideInHorizontally(tween(260)) { if (next) it / 2 else -it / 2 } + fadeIn(tween(220))) togetherWith fadeOut(tween(160)) }, contentKey = { it.id }, label = "mini cover") { ArtBox(albumOf(it), 48.dp, 12.dp) } }
             Spacer(Modifier.width(12.dp))
             AnimatedContent(t, Modifier.weight(1f), transitionSpec = { (slideInHorizontally(tween(260)) { if (next) it / 3 else -it / 3 } + fadeIn(tween(220))) togetherWith (slideOutHorizontally(tween(220)) { if (next) -it / 3 else it / 3 } + fadeOut(tween(140))) }, contentKey = { it.id }, label = "mini title") { t -> Column(Modifier.fillMaxWidth()) {
                 Text(t.title, style = body(14.sp, FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)

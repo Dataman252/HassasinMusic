@@ -66,8 +66,19 @@ object SeekStyles {
 @Composable
 fun SeekZone(
     style: String, peaks: FloatArray?, fraction: Float, playing: Boolean, positionMs: Long, durationMs: Long,
-    onSeek: (Float) -> Unit, controls: @Composable BoxScope.() -> Unit,
+    onSeek: (Float) -> Unit, song: Any? = null, controls: @Composable BoxScope.() -> Unit,
 ) {
+    // A new song: the old shape sinks to a flat line and the new one grows out of it, from the left.
+    var shape by remember { mutableStateOf(if (song == null) peaks else null) }; val of = remember { arrayOf<Any?>(null) }; val grown = remember { androidx.compose.animation.core.Animatable(if (song == null) 1f else 0f) }
+    androidx.compose.runtime.LaunchedEffect(song, peaks) {
+        if (song == null) { shape = peaks; grown.snapTo(1f); return@LaunchedEffect }
+        if (of[0] == song && shape === peaks) return@LaunchedEffect
+        if (grown.value > 0f) grown.animateTo(0f, tween(150))
+        // The picture of the new song needs a moment; a song without one gets even bars.
+        if (peaks == null || peaks === shape) { kotlinx.coroutines.delay(1500); if (peaks != null) { of[0] = song } }
+        shape = peaks; of[0] = song
+        grown.animateTo(1f, tween(620, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+    }
     var drag by remember { mutableStateOf<Float?>(null) }
     val seek by rememberUpdatedState(onSeek)
     val shown = drag ?: fraction
@@ -95,7 +106,8 @@ fun SeekZone(
         val ph = if (playing && style == "squiggle") phase.value else 0f
         Canvas(Modifier.fillMaxSize().padding(bottom = 16.dp)) {
             val w = size.width; val h = size.height
-            fun peak(i: Int, n: Int) = peaks?.let { it[(i * it.size / n).coerceIn(0, it.lastIndex)] } ?: 0.35f
+            val up = grown.value; val now = if (song == null) peaks else shape
+            fun peak(i: Int, n: Int): Float { val g = (up * 1.6f - 0.6f * i / n).coerceIn(0f, 1f); return (now?.let { it[(i * it.size / n).coerceIn(0, it.lastIndex)] } ?: 0.35f) * g }
             when (style) {
                 "mirror" -> {
                     val n = 56; val gap = 2.dp.toPx(); val bw = (w - gap * (n - 1)) / n; val mid = h * 0.56f

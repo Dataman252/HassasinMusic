@@ -94,7 +94,8 @@ fun PlainIconButton(icon: String, desc: String, onClick: () -> Unit, tint: Color
 fun Header(title: String, onBack: (() -> Unit)?, trailing: @Composable RowScope.() -> Unit = {}) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         if (onBack != null) { RoundButton(I.Back, "Back", onBack); Spacer(Modifier.width(12.dp)) }
-        Text(title, style = display(22.sp), modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val long = title.length > 17
+        Text(title, style = display(if (long) 17.sp else 22.sp), modifier = Modifier.weight(1f), maxLines = if (long) 2 else 1, overflow = TextOverflow.Ellipsis)
         trailing()
     }
 }
@@ -371,12 +372,12 @@ fun TrackRow(t: Track, playing: Boolean, onClick: () -> Unit, actions: List<Menu
                 if (picked) Text("✓", style = body(14.sp, FontWeight.Bold, Color.Black))
             }
         }
-        if (showArt) ArtBox(albumOf(t), 58.dp, 12.dp)
+        if (showArt) ArtBox(albumOf(t), 58.dp, 12.dp, Modifier.coverPlace("pic:s${t.id}", 12.dp))
         else Box(Modifier.width(32.dp), contentAlignment = Alignment.CenterStart) {
             Text(number?.toString() ?: "", style = mono(12.sp, color = if (playing) C.Amber else C.TextLow))
         }
         Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).wordsPlace("txt:s${t.id}", 15f)) {
             Text(t.title, style = body(15.sp, FontWeight.SemiBold, if (playing) C.Amber else C.TextHi), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (t.hiRes) {

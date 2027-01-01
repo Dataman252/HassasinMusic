@@ -32,6 +32,7 @@
     </queries>
 
     <application
+        android:enableOnBackInvokedCallback="true"
         android:name=".App"
         android:label="Hassasin Music"
         android:icon="@mipmap/ic_launcher"

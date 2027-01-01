@@ -138,8 +138,10 @@ private fun AppRow(ctx: Context, label: String, pct: Int, own: Boolean) {
     }
 }
 
-fun LazyListScope.mixerItems(ctx: Context) {
-    item { Text("PHONE VOLUMES", style = eyebrow(), modifier = Modifier.padding(start = 4.dp, top = 4.dp)) }
+fun LazyListScope.mixerItems(s: AppSettings, ctx: Context) {
+    item { Text("ON THE PLAYER", style = eyebrow(), modifier = Modifier.padding(start = 4.dp, top = 4.dp)) }
+    item { SettingRow("Two-finger volume twist", "On the player, put two fingers down and twist: clockwise is louder. A steel knob shows the exact volume", onClick = { val v = !(s.fiveFingerVolume); AppState.update { it.copy(fiveFingerVolume = v) } }) { Toggle(s.fiveFingerVolume, "Two-finger volume twist") { v -> AppState.update { it.copy(fiveFingerVolume = v) } } } }
+    item { Text("PHONE VOLUMES", style = eyebrow(), modifier = Modifier.padding(start = 4.dp, top = 8.dp)) }
     item {
         var tick by remember { mutableIntStateOf(0) }
         LaunchedEffect(Unit) { while (true) { delay(700); tick++ } }

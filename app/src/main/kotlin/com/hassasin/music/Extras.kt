@@ -130,6 +130,16 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.31.0" to listOf(
+            "New movement: pages follow your finger. Drag Now playing up for the library, or the small player up to open it. Hold it half way, change your mind, and it goes back",
+            "The cover and the title fly between Now playing and the song's own row in the list",
+            "Changing songs: cover, title and artist turn as one page, with the next song beside it. New style 3D turn in Settings (the older styles are still there)",
+            "The library opens and closes in depth, folders too. Swipe right inside an album, artist or playlist to go back",
+            "The waveform sinks and grows again for each new song",
+            "Lists scroll to the song that is playing, and are no longer redrawn every second while music plays",
+            "Settings put in order: Volume has the two-finger twist, every phone volume and each app's level. Lyrics & covers has everything that finds or fixes covers. The lock screen is with Look & feel",
+            "Library tabs start with Albums, Artists, Playlists and Folders (your own order stays as it is)",
+        ),
         "0.30.1" to listOf(
             "Small player: Previous and Next buttons, and a seek bar you can tap or drag. While you drag it shows the time you are pointing at",
             "A seek while the song is paused is now remembered when the app is opened again",

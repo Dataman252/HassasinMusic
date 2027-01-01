@@ -153,7 +153,7 @@ object ArtistPhoto {
 fun ArtistScreen(nav: Nav, r: Route.Tracks) {
     val lib by AppState.library.collectAsState()
     val stats by AppState.stats.collectAsState()
-    val st by Playback.state.collectAsState()
+    val nowId = nowPlayingId()
     val sort = AppState.settings.collectAsState().value.let { it.songSort + it.songSortDesc }
     val tracks = remember(lib, stats, r, sort) { tracksFor("artist", r.arg, lib, stats) }
     LaunchedEffect(tracks) { Select.pool = tracks }
@@ -234,7 +234,7 @@ fun ArtistScreen(nav: Nav, r: Route.Tracks) {
                 }
             }
             itemsIndexed(tracks, key = { _, t -> t.id }) { i, t ->
-                TrackRow(t, st.current?.id == t.id, { Playback.playList(tracks, i, shuffle = false) }, songActions(nav, t))
+                TrackRow(t, nowId == t.id, { Playback.playList(tracks, i, shuffle = false) }, songActions(nav, t))
             }
         }
         ListScrollBar(list) { i -> tracks.getOrNull(i - (if (albums.isNotEmpty()) 4 else 3))?.let(::songLetter) }

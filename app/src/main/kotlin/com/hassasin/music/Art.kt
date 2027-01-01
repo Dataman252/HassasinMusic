@@ -102,6 +102,8 @@ object ArtRepo {
         synchronized(info) { info[album.key] = inf }
         if (bmp == null) { missing += album.key; return@withContext null }
         val scaled = scale(bmp, size); if (scaled === bmp) whole += album.key else whole -= album.key
+        // With its smaller copies, for the moment it flies to a row; sent to the graphics chip now, not in the frame that shows it.
+        scaled.setHasMipMap(true); if (size >= 600) scaled.prepareToDraw()
         memory.put(album.key, scaled)
         scaled
     }

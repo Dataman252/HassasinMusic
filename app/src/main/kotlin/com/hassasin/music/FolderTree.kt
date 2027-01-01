@@ -109,15 +109,25 @@ fun FolderTab(nav: Nav, lib: LibraryData) {
     val set = AppState.settings.collectAsState().value
     val tree = set.folderTree
     val p = set.folderPath.ifBlank { null }
-    BackHandler(enabled = tree && p != null) { folderPath = up(p!!) }
+    BackHandler(enabled = tree && p != null && LocalPageLive.current) { folderPath = up(p!!) }
     Column {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Chip("Tree", tree) { AppState.update { it.copy(folderTree = true) } }
             Chip("List", !tree) { AppState.update { it.copy(folderTree = false) } }
         }
         if (!tree) GroupList(nav, "folders", lib)
-        else if (p == null || lib.tracks.none { it.folder == p || it.folder.startsWith("$p/") }) StorageList(lib)
-        else FolderView(nav, lib, p)
+        // In and out of folders in depth, like the pages: a folder grows out of the one it lies in.
+        else androidx.compose.animation.AnimatedContent(p, transitionSpec = {
+            val deeper = (targetState?.length ?: 0) > (initialState?.length ?: 0); val move = androidx.compose.animation.core.spring<Float>(1f, 300f)
+            androidx.compose.animation.ContentTransform(
+                androidx.compose.animation.scaleIn(move, if (deeper) 0.82f else 1.2f) + androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(240)),
+                androidx.compose.animation.scaleOut(move, if (deeper) 1.2f else 0.82f) + androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(180)),
+                targetContentZIndex = (targetState?.length ?: 0).toFloat(), sizeTransform = null,
+            )
+        }, label = "folder") { at ->
+            if (at == null || lib.tracks.none { it.folder == at || it.folder.startsWith("$at/") }) StorageList(lib)
+            else FolderView(nav, lib, at)
+        }
     }
 }
 
@@ -156,7 +166,7 @@ private fun StorageList(lib: LibraryData) {
 @Composable
 private fun FolderView(nav: Nav, lib: LibraryData, p: String) {
     val stats by AppState.stats.collectAsState()
-    val st by Playback.state.collectAsState()
+    val nowId = nowPlayingId()
     val sort = AppState.settings.collectAsState().value.let { it.songSort + it.songSortDesc }
     val subs = remember(lib.tracks, p) { childrenOf(lib.tracks, p) }
     val songs = remember(lib, stats, p, sort) { tracksFor("folder", p, lib, stats) }
@@ -168,6 +178,7 @@ private fun FolderView(nav: Nav, lib: LibraryData, p: String) {
         listOf(Storages.vol(root).name to root) + (if (rel.isEmpty()) emptyList() else rel.split('/').runningReduce { a, b -> "$a/$b" }.map { it.substringAfterLast('/') to "$root/$it" })
     }
     val sb = androidx.compose.foundation.lazy.rememberLazyListState()
+    FollowSong({ id -> songs.indexOfFirst { it.id == id }.let { if (it < 0) -1 else it + 1 + subs.size } }) { i -> sb.bringIn(i) }
     Box(Modifier.fillMaxSize()) {
     LazyColumn(state = sb, contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
@@ -205,7 +216,7 @@ private fun FolderView(nav: Nav, lib: LibraryData, p: String) {
             }
         }
         itemsIndexed(songs, key = { _, t -> t.id }) { i, t ->
-            TrackRow(t, st.current?.id == t.id, { Playback.playList(songs, i, shuffle = false); nav.go(Route.Player) }, songActions(nav, t))
+            TrackRow(t, nowId == t.id, { CoverFlight.tapped = t; Playback.playList(songs, i, shuffle = false); nav.go(Route.Player) }, songActions(nav, t))
         }
     }
     ListScrollBar(sb) { i -> val k = i - 1 - subs.size; if (k < 0) subs.getOrNull(i - 1)?.name?.let(::letterOf) else songs.getOrNull(k)?.let(::songLetter) }

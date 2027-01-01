@@ -185,7 +185,7 @@ fun LockPlayer(onClose: () -> Unit) {
     val t = st.current
     val album = albumOf(t)
     val art = rememberArtBitmap(album)
-    val glowTarget = remember(art) { art?.let { glowColor(it) } ?: Look.tint }
+    val glowTarget = lightOf(art)
     val glowAnim = animateColorAsState(glowTarget, tween(700), label = "lock glow")
     val glow = glowAnim.value
     SideEffect { Look.tint = glow }

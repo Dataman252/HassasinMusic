@@ -169,7 +169,7 @@ fun PlaylistScreen(nav: Nav, id: Long) {
     val context = LocalContext.current
     val all by Playlists.all.collectAsState()
     val lib by AppState.library.collectAsState()
-    val st by Playback.state.collectAsState()
+    val nowId = nowPlayingId()
     val p = all.firstOrNull { it.id == id } ?: Playlists.get(id) ?: return
     val tracks = remember(p, lib) { Playlists.tracks(p) }
     androidx.compose.runtime.LaunchedEffect(tracks) { Select.pool = tracks }
@@ -206,7 +206,7 @@ fun PlaylistScreen(nav: Nav, id: Long) {
             }
             itemsIndexed(tracks, key = { i, t -> "${t.id}-$i" }) { i, t ->
                 TrackRow(
-                    t, st.current?.id == t.id, { Playback.playList(tracks, i, shuffle = false); nav.go(Route.Player) },
+                    t, nowId == t.id, { CoverFlight.tapped = t; Playback.playList(tracks, i, shuffle = false); nav.go(Route.Player) },
                     listOf(
                         MenuAction("Remove from playlist") { Playlists.removeAt(p.id, p.paths.indexOf(t.path)) },
                         MenuAction("Move up") { val k = p.paths.indexOf(t.path); Playlists.move(p.id, k, k - 1) },
