@@ -369,7 +369,7 @@ object Playback {
     fun previous() { if (Takeover.active) { Takeover.control("previous"); return }; val from = Cues.startOf(current()); if (player.currentPosition > from + 3000 || !player.hasPreviousMediaItem()) player.seekTo(from) else Crossfade.go(player, appContext, false) }
 
     /** [byHand]: somebody wants to hear this place; not while the words are being timed. */
-    fun seekTo(ms: Long, byHand: Boolean = true) { if (byHand && !Takeover.active) Replays.moved(current(), player.currentPosition / 1000.0, ms / 1000.0); if (Takeover.active) { Takeover.seek(ms); main.postDelayed({ publish() }, 150); return }; player.seekTo(ms) }
+    fun seekTo(ms: Long, byHand: Boolean = true) { if (byHand && !Takeover.active) Replays.moved(current(), player.currentPosition / 1000.0, ms / 1000.0); if (Takeover.active) { Takeover.seek(ms); main.postDelayed({ publish() }, 150); return }; player.seekTo(ms); if (!player.isPlaying) saveResume() }
 
     /** The other app changed state during Takeover (played, paused, seeked): show it now. */
     fun takeoverTick() { main.post { if (Takeover.active) publish() } }

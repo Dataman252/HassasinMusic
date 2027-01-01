@@ -518,8 +518,8 @@ private fun MiniPlayer(nav: Nav) {
     val t = st.current ?: return
     val shape = RoundedCornerShape(22.dp); val pull = remember { androidx.compose.animation.core.Animatable(Offset.Zero, Offset.VectorConverter) }
     Box(Modifier.padding(horizontal = 12.dp, vertical = 6.dp).offset { IntOffset(pull.value.x.toInt(), pull.value.y.toInt()) }) {
-        Row(
-            Modifier.fillMaxWidth().height(68.dp)
+        Column(
+            Modifier.fillMaxWidth()
                 .glass(shape)
                 .then(if (Look.soft) Modifier else Modifier.background(Brush.verticalGradient(listOf(Color(0x99282450), Color(0x99121224))), shape))
                 .clip(shape)
@@ -533,9 +533,11 @@ private fun MiniPlayer(nav: Nav) {
                     }) { c, d -> c.consume(); dx += d.x; dy += d.y; scope.launch { pull.snapTo(if (kotlin.math.abs(dx) > kotlin.math.abs(dy)) Offset(dx * 0.35f, 0f) else Offset(0f, (dy * 0.35f).coerceAtMost(0f))) } }
                 }
                 .clickable { nav.go(Route.Player) }
-                .padding(horizontal = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .padding(start = 10.dp, end = 10.dp, top = 8.dp),
         ) {
+            // While the finger is on the seek bar the second line shows the time it points at.
+            var scrub by remember { mutableStateOf<Float?>(null) }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             // A new song comes in from the side it was called from; the cover is not shown twice while it flies.
             val queue = st.index; val before = remember { mutableIntStateOf(queue) }; val next = queue >= before.intValue; SideEffect { before.intValue = queue }
             val away = CoverFlight.now?.to == "player"
@@ -543,14 +545,21 @@ private fun MiniPlayer(nav: Nav) {
             Spacer(Modifier.width(12.dp))
             AnimatedContent(t, Modifier.weight(1f), transitionSpec = { (slideInHorizontally(tween(260)) { if (next) it / 3 else -it / 3 } + fadeIn(tween(220))) togetherWith (slideOutHorizontally(tween(220)) { if (next) -it / 3 else it / 3 } + fadeOut(tween(140))) }, contentKey = { it.id }, label = "mini title") { t -> Column(Modifier.fillMaxWidth()) {
                 Text(t.title, style = body(14.sp, FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (st.usb) StatusDot("USB Direct · ${t.formatLabel.substringAfter(' ', t.formatLabel)}")
-                else Text(t.artist, style = body(12.sp, color = C.TextMid), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val at = scrub
+                if (at != null) Text("${fmtTime((at * st.durationMs).toLong())} / ${fmtTime(st.durationMs)}", style = body(12.sp, FontWeight.Bold, C.AmberText), maxLines = 1)
+                else if (st.usb) StatusDot("USB Direct · ${t.formatLabel.substringAfter(' ', t.formatLabel)}", lines = 1)
+                else Text(t.artist.ifBlank { "Unknown artist" }, style = body(12.sp, color = C.TextMid), maxLines = 1, overflow = TextOverflow.Ellipsis)
             } }
+            Spacer(Modifier.width(4.dp))
+            PlainIconButton(I.Prev, "Previous", { Haptics.click(); Playback.previous() }, C.TextHi, 44.dp, 21.dp, filled = true)
             Box(
-                Modifier.size(48.dp).amberOrb().clip(CircleShape).clickable { Playback.toggle() }
+                Modifier.size(46.dp).amberOrb().clip(CircleShape).clickable { Playback.toggle() }
                     .semantics { contentDescription = if (st.playing) "Pause" else "Play" },
                 contentAlignment = Alignment.Center,
             ) { Ico(if (st.playing) I.Pause else I.Play, C.OnAccent, 20.dp, filled = true) }
+            PlainIconButton(I.Next, "Next", { Haptics.click(); Playback.next() }, C.TextHi, 44.dp, 21.dp, filled = true)
+            }
+            MiniSeek(t.id, st.positionMs, st.durationMs, { scrub = it }, { Playback.seekTo(it) })
         }
     }
 }

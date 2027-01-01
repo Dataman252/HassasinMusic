@@ -130,6 +130,10 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.30.1" to listOf(
+            "Small player: Previous and Next buttons, and a seek bar you can tap or drag. While you drag it shows the time you are pointing at",
+            "A seek while the song is paused is now remembered when the app is opened again",
+        ),
         "0.30.0" to listOf(
             "Fixed: after some hours the app could come back with its default settings. Settings are now saved safely, with a second copy to fall back on",
             "New movement: the cover flies from the small player into Now playing and from an album to its page, pages slide all the way, and buttons give under the finger",

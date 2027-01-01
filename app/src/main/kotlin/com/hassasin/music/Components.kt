@@ -343,11 +343,11 @@ fun StatTile(value: String, label: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun StatusDot(text: String, color: Color = C.Ok, textColor: Color = C.OkText) {
+fun StatusDot(text: String, color: Color = C.Ok, textColor: Color = C.OkText, lines: Int = Int.MAX_VALUE) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(8.dp).shadow(6.dp, CircleShape, ambientColor = color, spotColor = color).background(color, CircleShape))
         Spacer(Modifier.width(6.dp))
-        Text(text, style = body(12.sp, FontWeight.Bold, textColor))
+        Text(text, style = body(12.sp, FontWeight.Bold, textColor), maxLines = lines, overflow = TextOverflow.Ellipsis)
     }
 }
 
