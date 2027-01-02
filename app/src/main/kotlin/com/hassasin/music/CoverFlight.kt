@@ -140,8 +140,10 @@ fun CoverFlightLayer() {
             // Filled like the covers themselves: cropped, never stretched; drawn to the fraction of a pixel, so it glides to the very end.
             val near = if (f.to == "player") x else if (f.source == "player") 1f - x else 0f
             val s = maxOf(r.width / img.width, r.height / img.height) * (1f + (over - 1f) * near)
+            // The Soft look's disc has turned: it comes upright on its way to the list, and back again.
+            val lean = if (Look.soft && near > 0f) (f.row ?: Playback.state.value.current)?.let { Disc.lean(it.id) * near } ?: 0f else 0f
             fun DrawScope.cover() = clipPath(path) {
-                withTransform({ translate(r.center.x - img.width * s / 2, r.center.y - img.height * s / 2); scale(s, s, Offset.Zero) }) { drawImage(img, alpha = alpha) }
+                withTransform({ if (lean != 0f) rotate(lean, r.center); translate(r.center.x - img.width * s / 2, r.center.y - img.height * s / 2); scale(s, s, Offset.Zero) }) { drawImage(img, alpha = alpha) }
             }
             // On the Flow look the cover melts into the page at its lower edge; that edge becomes solid as it leaves.
             val soft = if (Look.flow) ramp(near, 0.45f, 1f) else 0f

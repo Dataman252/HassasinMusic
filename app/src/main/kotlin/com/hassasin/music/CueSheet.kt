@@ -103,7 +103,7 @@ private fun CueBody(t: Track, close: () -> Unit) {
 
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-            .background(Brush.verticalGradient(if (Look.soft) listOf(Color(0xFF2B2D33), Color(0xFF212327)) else listOf(Color(0xFF1B1E2D), Color(0xFF0F111A))))
+            .background(Brush.verticalGradient(if (Look.soft) listOf(SoftSkin.now.backTop, SoftSkin.now.backBottom) else listOf(Color(0xFF1B1E2D), Color(0xFF0F111A))))
             .clickable(remember { MutableInteractionSource() }, null) {}.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {

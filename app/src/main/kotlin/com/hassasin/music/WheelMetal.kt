@@ -251,7 +251,7 @@ private fun Sample(f: WFinish, name: String, on: Boolean, pick: () -> Unit) {
 
 /** A slider on a coloured track. */
 @Composable
-private fun Tone(name: String, value: Float, track: List<Color>, thumb: Color, range: ClosedFloatingPointRange<Float>, done: () -> Unit, change: (Float) -> Unit) {
+internal fun Tone(name: String, value: Float, track: List<Color>, thumb: Color, range: ClosedFloatingPointRange<Float>, done: () -> Unit, change: (Float) -> Unit) {
     Column {
         Text(name, style = body(13.sp, FontWeight.SemiBold))
         Box(Modifier.fillMaxWidth().height(44.dp), contentAlignment = Alignment.Center) {

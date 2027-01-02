@@ -1,5 +1,8 @@
 package com.hassasin.music
 
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.drawscope.inset
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -16,6 +19,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.composed
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import kotlinx.coroutines.launch
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
@@ -63,20 +80,20 @@ object Look {
  * green = bit-perfect, Warn (yellow) = changed/processed, red = limits.
  */
 object C {
-    val Ground: Color get() = if (Look.soft) Color(0xFF26282D) else Color(0xFF07080D)
+    val Ground: Color get() = if (Look.soft) SoftSkin.now.ground else Color(0xFF07080D)
     val TextHi: Color get() = if (Look.soft) Color(0xFFE6E7EB) else Color(0xFFF2F3F8)
-    val TextMid: Color get() = if (Look.soft) Color(0xFFA3A7B0) else Color(0xFFB9BCD6)
-    val TextLow: Color get() = if (Look.soft) Color(0xFF7E828C) else Color(0xFF8D92AC)
-    val Amber: Color get() = if (Look.soft) Color(0xFF7C80FF) else Accent.now.base
-    val AmberLight: Color get() = if (Look.soft) Color(0xFFB4B7FF) else Accent.now.light
-    val AmberDeep: Color get() = if (Look.soft) Color(0xFF4B4FD6) else Accent.now.deep
-    val AmberText: Color get() = if (Look.soft) Color(0xFFB4B7FF) else Accent.now.text
+    val TextMid: Color get() = if (Look.soft) SoftSkin.now.textMid else Color(0xFFB9BCD6)
+    val TextLow: Color get() = if (Look.soft) SoftSkin.now.textLow else Color(0xFF8D92AC)
+    val Amber: Color get() = if (Look.soft) SoftSkin.now.accent.base else Accent.now.base
+    val AmberLight: Color get() = if (Look.soft) SoftSkin.now.accent.light else Accent.now.light
+    val AmberDeep: Color get() = if (Look.soft) SoftSkin.now.accent.deep else Accent.now.deep
+    val AmberText: Color get() = if (Look.soft) SoftSkin.now.accent.text else Accent.now.text
     /** Text/icons drawn on the accent fill. */
-    val OnAccent: Color get() = if (Look.soft) Color(0xFFF4F4FF) else Accent.now.on
+    val OnAccent: Color get() = if (Look.soft) SoftSkin.now.accent.on else Accent.now.on
     /** Bright highlight of the accent (the lit dot on knobs, the orb's shine). */
-    val Highlight: Color get() = Accent.now.highlight
+    val Highlight: Color get() = (if (Look.soft) SoftSkin.now.accent else Accent.now).highlight
     /** Whitish text tinted with the accent (the big volume number). */
-    val AccentWhite: Color get() = Accent.now.white
+    val AccentWhite: Color get() = (if (Look.soft) SoftSkin.now.accent else Accent.now).white
     /** Status yellow: "changed / processed", between green bit-perfect and red limits. Never the accent. */
     val Warn = Color(0xFFFFB547)
     val WarnText = Color(0xFFFFCF85)
@@ -86,13 +103,13 @@ object C {
     val Ok = Color(0xFF4ADE80)
     val OkText = Color(0xFF6FF0A0)
     val Limit = Color(0xFFFF6B5A)
-    val Track: Color get() = if (Look.soft) Color(0xFF3A3D44) else Color(0xFF2E3146)
-    val PanelTop: Color get() = if (Look.soft) Color(0xFF2B2D33) else Color(0xFF1C1E2E)
-    val PanelBottom: Color get() = if (Look.soft) Color(0xFF24262B) else Color(0xFF0F101A)
-    val Well: Color get() = if (Look.soft) Color(0xFF1F2125) else Color(0xFF05060A)
+    val Track: Color get() = if (Look.soft) SoftSkin.now.track else Color(0xFF2E3146)
+    val PanelTop: Color get() = if (Look.soft) SoftSkin.now.panelTop else Color(0xFF1C1E2E)
+    val PanelBottom: Color get() = if (Look.soft) SoftSkin.now.panelBottom else Color(0xFF0F101A)
+    val Well: Color get() = if (Look.soft) SoftSkin.now.well else Color(0xFF05060A)
     /** Soft theme: the light edge and the dark edge of a raised shape. */
-    val SoftLight = Color(0xFF3C3F47)
-    val SoftDark = Color(0xFF0E0F11)
+    val SoftLight: Color get() = SoftSkin.now.light
+    val SoftDark: Color get() = SoftSkin.now.dark
 }
 
 @OptIn(ExperimentalTextApi::class)
@@ -119,7 +136,7 @@ fun eyebrow(color: Color = if (Look.flow) C.TextHi.copy(alpha = 0.78f) else C.Te
 
 /** Soft theme: a shape lifted off the surface, lit from the top-left (light edge) and shaded bottom-right. */
 fun Modifier.softRaised(shape: Shape, radius: Dp = 16.dp, distance: Dp = 6.dp) = this.drawBehind {
-    val r = radius.toPx(); val d = distance.toPx()
+    val r = radius.toPx() * SoftSkin.now.deep; val d = distance.toPx() * SoftSkin.now.deep
     val outline = shape.createOutline(size, layoutDirection, this)
     val bounds = outline.bounds
     drawIntoCanvas { canvas ->
@@ -137,10 +154,79 @@ fun Modifier.softRaised(shape: Shape, radius: Dp = 16.dp, distance: Dp = 6.dp) =
     }
 }
 
+private val fine by lazy { grained(1f) }
+private val coarse by lazy { grained(1.9f) }
+/** The grain of the surface in use; none on Classic and Smooth. */
+private val grain: Brush? get() = SoftSkin.now.let { if (it.classic || it.grain == 0) null else if (it.grain == 1) fine else coarse }
+
+/** The grain of rubber: fine light and dark specks, one small tile repeated. */
+private fun grained(strong: Float) = run {
+    val n = 192; val half = n / 2; val rnd = java.util.Random(7)
+    val coarse = FloatArray(half * half) { rnd.nextGaussian().toFloat() }
+    val px = IntArray(n * n) { val v = coarse[(it / n / 2) * half + (it % n) / 2] * (if (strong > 1f) 0.9f else 0.6f) + rnd.nextGaussian().toFloat() * 0.6f
+        (kotlin.math.abs(v) * 11f * strong).toInt().coerceIn(0, 60) shl 24 or if (v > 0) 0xFFFFFF else 0 }
+    val b = android.graphics.Bitmap.createBitmap(px, n, n, android.graphics.Bitmap.Config.ARGB_8888)
+    androidx.compose.ui.graphics.ShaderBrush(androidx.compose.ui.graphics.ImageShader(b.asImageBitmap(), androidx.compose.ui.graphics.TileMode.Repeated, androidx.compose.ui.graphics.TileMode.Repeated))
+}
+
+/** An edge that turns away evenly: ten lines from [wide] dp down to a hair, which add up to [dark]. */
+private fun softSteps(wide: Float, dark: Float) = (1..10).map { val k = it / 10f; (wide * k * k).coerceAtLeast(0.4f) to dark * (1.5f - k) / 9.5f }
+
+/** Only the grain, over a plain ground. */
+fun Modifier.rubberGrain(): Modifier = drawBehind { grain?.let { drawRect(it) } }
+
+/**
+ * Draws a surface once and keeps it as a picture on the graphics chip: its many soft lines would
+ * otherwise be drawn again in every frame of a movement. [margin] is what may lie outside its edge.
+ */
+private fun androidx.compose.ui.draw.CacheDrawScope.kept(margin: Float, draw: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit): androidx.compose.ui.draw.DrawResult {
+    val m = kotlin.math.ceil(margin).toInt()
+    val layer = obtainGraphicsLayer().apply {
+        compositingStrategy = androidx.compose.ui.graphics.layer.CompositingStrategy.Offscreen
+        topLeft = androidx.compose.ui.unit.IntOffset(-m, -m)
+        record(size = androidx.compose.ui.unit.IntSize(kotlin.math.ceil(this@kept.size.width).toInt() + 2 * m, kotlin.math.ceil(this@kept.size.height).toInt() + 2 * m)) {
+            inset(m.toFloat(), m.toFloat(), this.size.width - m - this@kept.size.width, this.size.height - m - this@kept.size.height) { draw() }
+        }
+    }
+    return onDrawBehind { drawLayer(layer) }
+}
+
+/** Soft theme: a moulded rubber key. It sits in a tight groove, its edge rolls over, and light spreads on it wide and dull. */
+fun Modifier.rubber(shape: Shape, radius: Dp = 16.dp, distance: Dp = 6.dp, top: Color = SoftSkin.now.top, bottom: Color = SoftSkin.now.bottom): Modifier =
+    if (SoftSkin.now.classic) this.softRaised(shape, radius, distance).background(Brush.linearGradient(listOf(top, bottom)), shape)
+    else this.softRaised(shape, radius, distance).drawWithCache {
+        val line = shape.createOutline(size, layoutDirection, this@drawWithCache); val path = Path().apply { addOutline(line) }
+        val end = Offset(size.width, size.height); val px = 1.dp.toPx(); val specks = grain
+        val skin = Brush.linearGradient(listOf(top, lerpColor(top, bottom, 0.55f), bottom), Offset.Zero, end)
+        val sheen = Brush.radialGradient(listOf(Color.White.copy(alpha = 0.028f), Color.White.copy(alpha = 0.008f), Color.Transparent), Offset(size.width * 0.28f, 0f), size.maxDimension * 0.75f)
+        // Several soft lines over one another, widest first, make the edge look round.
+        val roll = softSteps(minOf(10f, size.minDimension / px * 0.20f), 0.17f * SoftSkin.now.deep).map { (w, a) ->
+            Stroke(w * 2 * px) to Brush.linearGradient(0f to Color.White.copy(alpha = a * 0.30f), 0.30f to Color.Transparent, 0.55f to Color.Black.copy(alpha = a * 1.5f), 1f to Color.Black.copy(alpha = a * 4f), start = Offset.Zero, end = end) }
+        kept(3f * px) {
+            drawOutline(line, Color.Black.copy(alpha = 0.30f), style = Stroke(5f * px)); drawOutline(line, Color.Black.copy(alpha = 0.50f), style = Stroke(2.5f * px))
+            drawOutline(line, skin); drawOutline(line, sheen)
+            clipPath(path) { roll.forEach { (s, b) -> drawOutline(line, b, style = s) } }
+            specks?.let { drawOutline(line, it) }
+        }
+    }
+
+/** Soft theme: a key that gives way under the finger and springs back, like rubber. */
+fun Modifier.squish(): Modifier = if (!Look.soft || SoftSkin.now.classic) this else composed {
+    val v = remember { androidx.compose.animation.core.Animatable(0f) }; val scope = androidx.compose.runtime.rememberCoroutineScope()
+    pointerInput(Unit) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            scope.launch { v.animateTo(1f, spring(0.7f, 1500f)) }
+            waitForUpOrCancellation(PointerEventPass.Initial)
+            // A quick tap still goes in before it comes out.
+            scope.launch { if (v.value < 0.75f) v.animateTo(0.9f, tween(60)); v.animateTo(0f, spring(0.34f, 380f)) }
+        }
+    }.graphicsLayer { val k = 1f - 0.09f * v.value; scaleX = k; scaleY = k }
+}
+
 /** A raised control: lit from the top, with a soft shadow below (Glow) or a soft neumorphic lift (Soft). */
 fun Modifier.raised(shape: Shape = RoundedCornerShape(16.dp), elevation: Dp = 8.dp): Modifier =
-    if (Look.soft) this.softRaised(shape, radius = elevation * 2.2f, distance = elevation * 0.9f)
-        .background(Brush.linearGradient(listOf(Color(0xFF2C2E34), Color(0xFF232529))), shape)
+    if (Look.soft) this.rubber(shape, radius = elevation * 2.2f, distance = elevation * 0.9f)
     else this
         .shadow(elevation, shape, ambientColor = Color.Black, spotColor = Color.Black)
         .background(Brush.verticalGradient(listOf(C.PanelTop, C.PanelBottom)), shape)
@@ -148,7 +234,7 @@ fun Modifier.raised(shape: Shape = RoundedCornerShape(16.dp), elevation: Dp = 8.
 
 /** A glass panel over the glow behind it (Glow), or a softly raised card (Soft). */
 fun Modifier.glass(shape: Shape = RoundedCornerShape(20.dp)): Modifier =
-    if (Look.soft) this.softRaised(shape, 18.dp, 7.dp).background(C.Ground, shape)
+    if (Look.soft) this.rubber(shape, 18.dp, 7.dp, SoftSkin.now.panelTop, SoftSkin.now.panelBottom)
     else this
         // No elevation shadow: under a see-through panel Android draws it as a dark box inside the card.
         .drawBehind {
@@ -164,8 +250,8 @@ fun Modifier.glass(shape: Shape = RoundedCornerShape(20.dp)): Modifier =
 
 /** A sunken well: darker at the top edge, a faint light line at the bottom. */
 fun Modifier.recessed(shape: Shape = RoundedCornerShape(16.dp)): Modifier =
-    if (Look.soft) this
-        .background(Color(0xFF212327), shape)
+    if (Look.soft && SoftSkin.now.classic) this
+        .background(SoftSkin.now.recess, shape)
         .clip(shape)
         .drawWithContent {
             drawContent()
@@ -174,6 +260,14 @@ fun Modifier.recessed(shape: Shape = RoundedCornerShape(16.dp)): Modifier =
             drawRect(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.30f), Color.Transparent), endX = 10.dp.toPx()))
             drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.05f)), startY = size.height - 8.dp.toPx()))
         }
+    else if (Look.soft) this.clip(shape).drawWithCache {
+        val line = shape.createOutline(size, layoutDirection, this@drawWithCache); val well = C.Well; val specks = grain
+        val end = Offset(size.width, size.height); val px = 1.dp.toPx()
+        // Pressed into the rubber: shade rolls in from the top-left, a dull light lies on the lower right edge.
+        val roll = softSteps(minOf(13f, size.minDimension / px * 0.30f), 0.60f * SoftSkin.now.deep.coerceAtMost(1.3f)).map { (w, a) ->
+            Stroke(w * 2 * px) to Brush.linearGradient(0f to Color.Black.copy(alpha = a), 0.5f to Color.Black.copy(alpha = a * 0.5f), 0.8f to Color.Transparent, 1f to Color.White.copy(alpha = a * 0.05f), start = Offset.Zero, end = end) }
+        kept(0f) { drawOutline(line, well); specks?.let { drawOutline(line, it) }; roll.forEach { (s, b) -> drawOutline(line, b, style = s) } }
+    }
     else this
         .background(Brush.verticalGradient(listOf(Color(0xFF020306), Color(0xFF0A0B12))), shape)
         .border(1.dp, Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.9f), Color.White.copy(alpha = 0.07f))), shape)
@@ -185,9 +279,10 @@ fun Modifier.recessed(shape: Shape = RoundedCornerShape(16.dp)): Modifier =
 
 /** The main action: an amber "tube" (Glow) or a glowing indigo button (Soft). */
 fun Modifier.amberOrb(shape: Shape = CircleShape): Modifier =
-    if (Look.soft) this.softRaised(shape, 18.dp, 6.dp)
+    if (Look.soft && SoftSkin.now.classic) this.softRaised(shape, 18.dp, 6.dp)
         .shadow(16.dp, shape, ambientColor = C.Amber, spotColor = C.Amber)
-        .background(Brush.radialGradient(listOf(Color(0xFF8E92FF), Color(0xFF5458E0), Color(0xFF3A3DA8))), shape)
+        .background(Brush.radialGradient(listOf(lerpColor(C.Amber, Color.White, 0.14f), lerpColor(C.Amber, C.AmberDeep, 0.7f), lerpColor(C.AmberDeep, Color.Black, 0.25f))), shape)
+    else if (Look.soft) this.squish().shadow(14.dp, shape, ambientColor = C.Amber, spotColor = C.Amber).rubber(shape, 16.dp, 5.dp, lerpColor(C.Amber, Color.Black, 0.12f), lerpColor(C.AmberDeep, Color.Black, 0.28f))
     else this
         .shadow(18.dp, shape, ambientColor = C.Amber, spotColor = C.AmberDeep)
         .background(Brush.radialGradient(listOf(C.Highlight, C.Amber, C.AmberDeep), center = Offset.Unspecified), shape)
@@ -220,7 +315,8 @@ fun Backdrop(tint: Color, accent: Color = C.Amber, content: @Composable BoxScope
                     drawRect(Brush.radialGradient(listOf(accent.copy(alpha = 0.16f), Color.Transparent), center = Offset(size.width * 0.95f, size.height * 0.55f), radius = size.width * 0.6f))
                 } else {
                     val o = size.width * 0.15f
-                    drawRect(Brush.verticalGradient(listOf(Color(0xFF2B2D32), Color(0xFF222428)), startY = 0f, endY = size.height), Offset(-o, -o), Size(size.width + 2 * o, size.height + o))
+                    drawRect(Brush.verticalGradient(listOf(SoftSkin.now.backTop, SoftSkin.now.backBottom), startY = 0f, endY = size.height), Offset(-o, -o), Size(size.width + 2 * o, size.height + o))
+                    grain?.let { drawRect(it, Offset(-o, -o), Size(size.width + 2 * o, size.height + o)) }
                 }
                 drawContent()
             },

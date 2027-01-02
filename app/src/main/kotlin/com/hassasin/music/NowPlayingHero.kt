@@ -194,7 +194,8 @@ fun lightOf(art: Bitmap?): Color {
 fun BoxScope.ImmersiveBackground(art: Bitmap?, glow: () -> Color) {
     Box(Modifier.matchParentSize().background(C.Ground))
     if (Look.soft) {
-        Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color(0xFF2C2E33), Color(0xFF222428)))))
+        Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(SoftSkin.now.backTop, SoftSkin.now.backBottom))))
+        Box(Modifier.matchParentSize().rubberGrain())
         return
     }
     // The cover softened once into a tiny image and stretched: looks like a heavy blur, but costs

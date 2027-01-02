@@ -163,7 +163,7 @@ class LockActivity : ComponentActivity() {
             val settings by AppState.settings.collectAsState()
             Look.soft = settings.theme == "soft"
             Look.flow = settings.theme == "flow"
-            Accent.apply(settings)
+            Accent.apply(settings); SoftSkin.apply(settings)
             Viz.enabled = settings.vizStyle != "off"
             LockPlayer { finish() }
         }

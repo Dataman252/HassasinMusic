@@ -130,6 +130,12 @@ object Changelog {
     /** True while the What's new card is on screen. */
     @Volatile var showing = false
     val NOTES: List<Pair<String, List<String>>> = listOf(
+        "0.32.0" to listOf(
+            "Soft look: dark rubber. Fine grain, rolled edges and deep shadows, and buttons that give way under your finger",
+            "Soft look: scratch the record. Turn its outer part with a finger to scratch or to find a place, let go and the music goes on. Swipes from the middle still change the song",
+            "Make Soft your own (Settings › Look › Soft): Rubber or the Classic finish from before, eight colours or your own, grain, depth, record edge, and your accent in place of indigo",
+            "The record no longer jumps when a song changes or when it flies to the library, and covers leave at the edge of the screen",
+        ),
         "0.31.0" to listOf(
             "New movement: pages follow your finger. Drag Now playing up for the library, or the small player up to open it. Hold it half way, change your mind, and it goes back",
             "The cover and the title fly between Now playing and the song's own row in the list",

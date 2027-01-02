@@ -19,7 +19,7 @@ android {
         // The same number in every version, so any version installs over any other and Settings can go back to an older one.
         // Never raise it: Android would refuse all versions made before. The app itself compares versionName.
         versionCode = 100
-        versionName = "0.31.0"
+        versionName = "0.32.0"
         // -Pemu: a build for the PC emulator only, which cannot run the ARM libraries. Never released.
         ndk { abiFilters += if (project.hasProperty("emu")) setOf("x86_64") else setOf("arm64-v8a", "armeabi-v7a") }
     }

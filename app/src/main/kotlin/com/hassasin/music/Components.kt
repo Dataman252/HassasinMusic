@@ -74,6 +74,7 @@ fun RoundButton(icon: String, desc: String, onClick: () -> Unit, size: Dp = 44.d
     Box(
         modifier
             .size(size)
+            .squish()
             .raised(CircleShape, 6.dp)
             .clip(CircleShape)
             .clickable(onClick = onClick)
@@ -116,8 +117,10 @@ fun Toggle(on: Boolean, desc: String, onChange: (Boolean) -> Unit) {
         contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart,
     ) {
         Box(
-            Modifier.padding(3.dp).size(26.dp).shadow(4.dp, CircleShape)
-                .background(Brush.radialGradient(listOf(Color.White, Color(0xFFC9CCD8))), CircleShape),
+            Modifier.padding(3.dp).size(26.dp).then(
+                if (Look.soft && !SoftSkin.now.classic) Modifier.rubber(CircleShape, 4.dp, 2.dp, if (on) Color(0xFFDADCE4) else Color(0xFF6B6E77), if (on) Color(0xFF9A9DA8) else Color(0xFF3B3D43))
+                else Modifier.shadow(4.dp, CircleShape).background(Brush.radialGradient(listOf(Color.White, Color(0xFFC9CCD8))), CircleShape)
+            ),
         )
     }
 }
@@ -128,6 +131,7 @@ fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
     Box(
         Modifier
             .height(40.dp)
+            .squish()
             .then(if (selected) Modifier.amberSelected(shape) else Modifier.raised(shape, 4.dp))
             .clip(shape)
             .clickable(onClick = onClick)

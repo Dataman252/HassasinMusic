@@ -83,7 +83,7 @@ private fun SheetBody(nav: Nav, t: Track, close: () -> Unit) {
     Column(
         Modifier.fillMaxWidth()
             .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-            .background(if (Look.soft) Color(0xFF26282D) else Color(0xFF141622))
+            .background(if (Look.soft) C.Ground else Color(0xFF141622))
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
             .navigationBarsPadding()
             .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 24.dp),

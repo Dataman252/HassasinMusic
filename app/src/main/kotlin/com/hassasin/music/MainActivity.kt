@@ -258,7 +258,7 @@ class MainActivity : ComponentActivity() {
         val settings by AppState.settings.collectAsState()
         Look.soft = settings.theme == "soft"
         Look.flow = settings.theme == "flow"
-        Accent.apply(settings)
+        Accent.apply(settings); SoftSkin.apply(settings)
         Viz.enabled = settings.vizStyle != "off"
         // Changing the look rebuilds every surface with the new colours.
         key(settings.theme, settings.accent, settings.accentCustom) {
@@ -371,7 +371,7 @@ private fun SheetHost(nav: Nav) {
         Box(Modifier.fillMaxSize().statusBarsPadding().padding(top = 28.dp), contentAlignment = Alignment.BottomCenter) {
             Column(
                 Modifier.fillMaxSize().clip(shape)
-                    .background(if (Look.soft) Brush.verticalGradient(listOf(Color(0xFF2B2D32), Color(0xFF232529))) else Brush.verticalGradient(listOf(Color(0xFF181A26), Color(0xFF0B0C13))))
+                    .background(if (Look.soft) Brush.verticalGradient(listOf(SoftSkin.now.backTop, SoftSkin.now.backBottom)) else Brush.verticalGradient(listOf(Color(0xFF181A26), Color(0xFF0B0C13))))
                     .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.14f), Color.Transparent)), shape)
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
             ) {

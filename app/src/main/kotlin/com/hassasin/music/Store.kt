@@ -30,6 +30,15 @@ data class AppSettings(
     val theme: String = "flow",
     /** The Wheel look: the metal, a light or dark screen, how far a turn goes (0-2), the key click, and whether its short guide was shown. */
     val wheelFinish: String = "silver",
+    /** Soft: the finish from before 0.32, or rubber; its colour (and the person's own ones), grain, depth and record. */
+    val softClassic: Boolean = false,
+    val softColour: Int = 0xFF17181A.toInt(),
+    val softMine: List<Int> = emptyList(),
+    val softGrain: Int = 1,
+    val softDepth: Int = 1,
+    val softGrooves: Boolean = true,
+    val softSpin: Boolean = true,
+    val softOwnAccent: Boolean = false,
     val wheelLight: Boolean = false,
     /** Metals the user made, as "c:body:wheel:middle"; the surface (brushed, satin, flat) and how far things stand out (0-2). */
     val wheelMine: List<String> = emptyList(),

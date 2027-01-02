@@ -72,6 +72,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -114,8 +115,13 @@ fun PlayerScreen(nav: Nav) {
             }
             if (Takeover.isTakeover(t)) TakeoverChip(Modifier.align(Alignment.CenterHorizontally).padding(top = 6.dp))
             // 2. The cover, as large as the free space allows; it cross-fades between songs.
-            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-                val side = minOf(maxWidth, maxHeight)
+            // The pages reach to the edges of the screen, so a cover leaves at the edge and is not cut before it.
+            BoxWithConstraints(
+                Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp).layout { m, c ->
+                    val more = 28.dp.roundToPx(); val p = m.measure(c.copy(minWidth = c.maxWidth + more, maxWidth = c.maxWidth + more)); layout(c.maxWidth, p.height) { p.place(-more / 2, 0) }
+                }, contentAlignment = Alignment.Center,
+            ) {
+                val side = minOf(maxWidth - 28.dp, maxHeight)
                 // Swipe the cover sideways to move to the next or previous song.
                 CoverPager(st) { song, isCurrent ->
                     val pageAlbum = albumOf(song)
@@ -125,7 +131,7 @@ fun PlayerScreen(nav: Nav) {
                     val round = if (Look.soft) 0.86f else 1f
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Box(if (isCurrent) Modifier.size(side * round).coverPlace("player", if (Look.soft) side * 0.43f else 26.dp, bmp) else Modifier, contentAlignment = Alignment.Center) { Box(Modifier.requiredSize(side), contentAlignment = Alignment.Center) {
-                        if (Look.soft) SoftDisc(bmp, side, st.playing && isCurrent, song) { nav.go(Route.FixArt(pageAlbum?.key ?: song.albumKey)) }
+                        if (Look.soft) SoftDisc(bmp, side, st.playing && isCurrent, song, byHand = isCurrent) { nav.go(Route.FixArt(pageAlbum?.key ?: song.albumKey)) }
                         else GlowCover(bmp, glow, side, song) { nav.go(Route.FixArt(pageAlbum?.key ?: song.albumKey)) }
                         } }
                     }
@@ -138,9 +144,11 @@ fun PlayerScreen(nav: Nav) {
             val filePeaks by produceState<FloatArray?>(null, t.id) { value = if (Takeover.isTakeover(t)) null else Waveform.peaks(context, t) }
                 val livePeaks by Takeover.wave.collectAsState()
                 val peaks = if (Takeover.isTakeover(t)) livePeaks else filePeaks
+            // While the record is turned by hand the clock and the bar go with it, and the music counts as playing.
+            val at = if (Scratch.on) Scratch.ms else st.positionMs; val playing = st.playing || Scratch.on && Scratch.goesOn
             SeekZone(
-                settings.seekStyle, peaks, if (st.durationMs > 0) st.positionMs.toFloat() / st.durationMs else 0f, st.playing,
-                st.positionMs, st.durationMs, { Playback.seekTo((it * st.durationMs).toLong()) }, song = if (Takeover.isTakeover(t)) null else t.id,
+                settings.seekStyle, peaks, if (st.durationMs > 0) at.toFloat() / st.durationMs else 0f, playing,
+                at, st.durationMs, { Playback.seekTo((it * st.durationMs).toLong()) }, song = if (Takeover.isTakeover(t)) null else t.id,
             ) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     PlainIconButton(I.Shuffle, "Shuffle ${if (st.shuffle) "on" else "off"}", { Playback.setShuffle(!st.shuffle) }, if (st.shuffle) C.Amber else C.TextMid)
@@ -149,8 +157,8 @@ fun PlayerScreen(nav: Nav) {
                         Modifier.size(76.dp).amberOrb().clip(CircleShape).clickable { Playback.toggle() }.semantics { contentDescription = if (st.playing) "Pause" else "Play" },
                         contentAlignment = Alignment.Center,
                     ) {
-                        androidx.compose.animation.Crossfade(st.playing, animationSpec = tween(180), label = "play") { playing ->
-                            Ico(if (playing) I.Pause else I.Play, C.OnAccent, 30.dp, filled = true)
+                        androidx.compose.animation.Crossfade(playing, animationSpec = tween(180), label = "play") { go ->
+                            Ico(if (go) I.Pause else I.Play, C.OnAccent, 30.dp, filled = true)
                         }
                     }
                     RoundButton(I.Next, "Next", { Playback.next() }, 56.dp)
@@ -192,26 +200,43 @@ internal fun GlowCover(bmp: android.graphics.Bitmap?, glow: () -> Color, side: a
     }
 }
 
+/** How far each song's disc has turned (Soft), in degrees: a new song starts upright, one that comes back stands as it was. */
+internal object Disc {
+    private val turns = object : LinkedHashMap<Long, androidx.compose.runtime.MutableFloatState>(16, 0.75f, true) { override fun removeEldestEntry(e: MutableMap.MutableEntry<Long, androidx.compose.runtime.MutableFloatState>) = size > 12 }
+    fun of(song: Long) = turns.getOrPut(song) { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    /** The same, by the shorter way round. */
+    fun lean(song: Long): Float = of(song).floatValue.let { if (it > 180f) it - 360f else it }
+}
+
 /** Soft theme: the cover as a disc set in a raised ring; it turns slowly while music plays. */
 @Composable
-internal fun SoftDisc(bmp: android.graphics.Bitmap?, side: androidx.compose.ui.unit.Dp, playing: Boolean, track: Track? = null, onLongPress: () -> Unit) {
+internal fun SoftDisc(bmp: android.graphics.Bitmap?, side: androidx.compose.ui.unit.Dp, playing: Boolean, track: Track? = null, byHand: Boolean = false, onLongPress: () -> Unit) {
     val d = side * 0.98f
-    val spin = androidx.compose.animation.core.rememberInfiniteTransition(label = "disc")
-    val angle by spin.animateFloat(initialValue = 0f, targetValue = 360f, animationSpec = androidx.compose.animation.core.infiniteRepeatable(tween(24000, easing = androidx.compose.animation.core.LinearEasing)), label = "angle")
-    var frozen by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-    if (playing) frozen = angle
+    val turn = remember(track?.id) { Disc.of(track?.id ?: -1L) }
+    // It goes on from where it stands, and waits while the page itself moves.
+    val spins = AppState.settings.collectAsState().value.softSpin
+    LaunchedEffect(playing, turn, spins) {
+        if (!playing || !spins) return@LaunchedEffect
+        var last = androidx.compose.runtime.withFrameNanos { it }
+        while (true) androidx.compose.runtime.withFrameNanos { now -> if (!Pages.moving && !Scratch.on) turn.floatValue = (turn.floatValue + (now - last) / 1e9f * 15f) % 360f; last = now }
+    }
     val key = track?.let { albumOf(it)?.key ?: it.albumKey }
-    Box(Modifier.size(d).tilt3d().softRaised(CircleShape, 22.dp, 10.dp).background(C.Ground, CircleShape), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(d).scratchable(track, byHand).tilt3d().rubber(CircleShape, 22.dp, 10.dp, SoftSkin.now.ringTop, SoftSkin.now.ringBottom).drawBehind {
+        if (SoftSkin.now.classic || !SoftSkin.now.grooves) return@drawBehind
+        // Two grooves run round the rubber ring.
+        val px = 1.dp.toPx(); for (k in listOf(0.965f, 0.925f)) { val r = size.minDimension / 2 * k
+            drawCircle(Color.Black.copy(alpha = 0.50f), r, style = androidx.compose.ui.graphics.drawscope.Stroke(1.6f * px)); drawCircle(Color.White.copy(alpha = 0.022f), r - 1.4f * px, style = androidx.compose.ui.graphics.drawscope.Stroke(px)) }
+    }, contentAlignment = Alignment.Center) {
         Box(
             Modifier.size(d * 0.88f).clip(CircleShape)
-                .background(Color(0xFF1C1D21))
-                .border(6.dp, Color(0xFF1A1B1F), CircleShape)
-                .graphicsLayer { rotationZ = frozen }
+                .background(SoftSkin.now.plate)
+                .border(6.dp, SoftSkin.now.plateEdge, CircleShape)
+                .graphicsLayer { rotationZ = turn.floatValue }
                 .coverBubbles(track, bmp, onLongPress)
                 .semantics { contentDescription = "Cover. Hold for playlists, play next and change cover" },
             contentAlignment = Alignment.Center,
         ) {
-            if (bmp != null) CoverPicture(bmp, key) { frozen }
+            if (bmp != null) CoverPicture(bmp, key) { turn.floatValue }
             else Ico(I.Note, C.TextLow, d * 0.25f)
         }
         // The centre hole of the record.
@@ -850,7 +875,7 @@ private fun TakeoverQualityLine() {
         DropdownMenu(
             open, { open = false },
             shape = RoundedCornerShape(22.dp),
-            containerColor = if (Look.soft) Color(0xE62B2D32) else Color(0xEB101119),
+            containerColor = if (Look.soft) SoftSkin.now.backTop.copy(alpha = 0.9f) else Color(0xEB101119),
             tonalElevation = 0.dp, shadowElevation = 18.dp,
             border = androidx.compose.foundation.BorderStroke(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.04f)))),
         ) {
@@ -904,7 +929,7 @@ fun QualityLine(t: Track) {
         DropdownMenu(
             open, { open = false },
             shape = RoundedCornerShape(22.dp),
-            containerColor = if (Look.soft) Color(0xE62B2D32) else Color(0xEB101119),
+            containerColor = if (Look.soft) SoftSkin.now.backTop.copy(alpha = 0.9f) else Color(0xEB101119),
             tonalElevation = 0.dp, shadowElevation = 18.dp,
             border = androidx.compose.foundation.BorderStroke(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.04f)))),
         ) {
